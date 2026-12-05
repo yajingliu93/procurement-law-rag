@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""語料 v2：在 v1（政府採購法＋施行細則，236 條）之上加入子法與工程會金額令
+
+用法：python3 scripts/build_corpus_v2.py
+
+輸入
+  data/corpus_v1.jsonl        v1 語料，本法與細則的條文與欄位原樣保留
+  data/raw/*.txt              新增法規原文（全國法規資料庫、行政院公報），格式：
+                              "# 欄位=值" 中繼資料、"## 第 X 章 …" 章節、"@ 第 N 條" 條號、其後為條文各行
+輸出
+  data/corpus_v2.jsonl        有效條文
+  data/corpus_v2_excluded.jsonl  內容只有「（刪除）」的條文
+  data/build_report_v2.md     建構統計
+"""
+import glob
+import hashlib
+import json
+import os
+import re
+import statistics
+from datetime import datetime, timedelta, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+CORPUS_VERSION = "v2"
+LICENSE = "政府資料開放授權條款第1版"
+
+PARENT = "A0030057"      # 政府採購法
+RULES = "A0030058"       # 政府採購法施行細則
+
+CN_DIGIT = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+RE_REF = re.compile(r"第([一二三四五六七八九十百零]+)條(?:之([一二三四五六七八九十]+))?")
+RE_CHAPTER = re.compile(r"^第\s*([一二三四五六七八九十百]+)\s*章\s*(.*)$")
+RE_SECTION = re.compile(r"^第\s*([一二三四五六七八九十百]+)\s*節\s*(.*)$")
+RE_ARTICLE = re.compile(r"^第\s*([0-9]+(?:-[0-9]+)?)\s*條$")
+RE_KUAN = re.compile(r"^[一二三四五六七八九十]+、")
+RE_MU = re.compile(r"^（[一二三四五六七八九十]+）")
+RE_ANAPHORA = re.compile(r"前(?:項|條|款|目|二項|三項|二款|二條)|同(?:項|條|款)")
+RE_LAW_LIKE = re.compile(r"[一-鿿]{2,20}(?:法|條例|規則|辦法|標準|準則)$")
+RE_SELF = re.compile(r"(?:本辦法|本準則|本規則|本標準|本細則)$")
+RE_PAREN_TAIL = re.compile(r"（[^（）]{0,12}）$")
+RE_OTHER_LEAD = re.compile(r"^(?:.*(?:依據|依照|依|符合|違反|或有|或|及|與|、|，|；|。))?(.+)$")
+RE_CONTINUE = re.compile(r"^[第一二三四五六七八九十百零項款目、及或與至]*$")
+
+
+def cn2int(s):
+    total, number = 0, 0
+    for ch in s.strip():
+        if ch in CN_DIGIT:
+            number = CN_DIGIT[ch]
+        elif ch == "十":
+            total += (number if number else 1) * 10
+            number = 0
+        elif ch == "百":
+            total += (number if number else 1) * 100
+            number = 0
+        else:
+            return None
+    return total + number
+
+
+def article_no_of(main, sub):
+    m = cn2int(main)
+    if m is None:
+        return None
+    if sub:
+        s = cn2int(sub)
+        return f"{m}-{s}" if s is not None else None
+    return str(m)
+
+
+def parse_raw(path):
+    meta, arts, cur = {}, [], None
+    chapter_no = chapter_title = section_no = section_title = None
+    with open(path, encoding="utf-8") as f:
+        for raw in f.read().split("\n"):
+            line = raw.rstrip()
+            if line.startswith("# "):
+                k, _, v = line[2:].partition("=")
+                meta[k.strip()] = v.strip()
+            elif line.startswith("## "):
+                head = line[3:].strip()
+                mc, ms = RE_CHAPTER.match(head), RE_SECTION.match(head)
+                if mc:
+                    chapter_no, chapter_title = mc.group(1), mc.group(2).strip()
+                    section_no = section_title = None
+                elif ms:
+                    section_no, section_title = ms.group(1), ms.group(2).strip()
+                cur = None
+            elif line.startswith("@ "):
+                label = line[2:].strip()
+                ma = RE_ARTICLE.match(label)
+                cur = {"article_no": ma.group(1) if ma else "1", "article_label": label,
+                       "chapter_no": chapter_no, "chapter_title": chapter_title,
+                       "section_no": section_no, "section_title": section_title, "lines": []}
+                arts.append(cur)
+            elif line.strip() and cur is not None:
+                cur["lines"].append(line.strip())
+    return meta, arts
+
+
+def main():
+    with open(os.path.join(DATA, "corpus_v1.jsonl"), encoding="utf-8") as f:
+        v1 = [json.loads(line) for line in f if line.strip()]
+
+    raws = sorted(glob.glob(os.path.join(DATA, "raw", "*.txt")))
+    laws = {}
+    for p in raws:
+        meta, arts = parse_raw(p)
+        laws[meta["pcode"]] = (meta, arts)
+
+    # 法規名稱 → 代碼，用來解析「某某辦法第 X 條」這類跨法規引用
+    name_to_code = {"政府採購法施行細則": RULES, "本法施行細則": RULES, "施行細則": RULES,
+                    "政府採購法": PARENT, "本法": PARENT}
+    for code, (meta, _) in laws.items():
+        name_to_code[meta["法規名稱"]] = code
+    names_longest_first = sorted(name_to_code, key=len, reverse=True)
+
+    active, excluded = [], []
+    for code, (meta, arts) in laws.items():
+        name = meta["法規名稱"]
+        is_notice = not code.startswith("A00")
+        for a in arts:
+            text = "\n".join(a["lines"])
+            aid = f"{code}-{a['article_no']}"
+            if is_notice:
+                breadcrumb = f"工程會令 {name}（111年12月23日工程企字第1110100798號，112年1月1日生效）"
+            elif a["chapter_no"]:
+                breadcrumb = f"{name} 第{a['chapter_no']}章 {a['chapter_title']} {a['article_label']}"
+            else:
+                breadcrumb = f"{name} {a['article_label']}"
+
+            refs_ext, refs_int, refs_other, unresolved = [], [], [], []
+            last_code, last_end = None, -1
+            for m in RE_REF.finditer(text):
+                no = article_no_of(m.group(1), m.group(2))
+                if not no:
+                    continue
+                prefix = RE_PAREN_TAIL.sub("", text[max(0, m.start() - 36):m.start()])
+                target = None
+                for nm in names_longest_first:
+                    if prefix.endswith(nm):
+                        target = name_to_code[nm]
+                        break
+                if target is None and RE_SELF.search(prefix):
+                    target = code
+                lm = RE_LAW_LIKE.search(prefix) if target is None else None
+                if lm:
+                    other = RE_OTHER_LEAD.match(lm.group(0)).group(1)
+                    refs_other.append({"law": other, "article_no": no})
+                    last_code, last_end = ("other", other), m.end()
+                    continue
+                if target is None:
+                    gap = text[last_end:m.start()] if last_end >= 0 else None
+                    if last_code and gap is not None and RE_CONTINUE.match(gap):
+                        if last_code[0] == "other":
+                            refs_other.append({"law": last_code[1], "article_no": no})
+                            last_end = m.end()
+                            continue
+                        target = last_code[1]
+                    else:
+                        target = code
+                tid = f"{target}-{no}"
+                (refs_int if target == code else refs_ext).append(tid)
+                last_code, last_end = ("law", target), m.end()
+
+            rec = {
+                "id": aid,
+                "law_code": code,
+                "law_name": name,
+                "law_level": "主管機關令" if is_notice else "命令",
+                "amended_date": meta.get("修正日期"),
+                "chapter_no": a["chapter_no"],
+                "chapter_title": a["chapter_title"],
+                "section_no": a["section_no"],
+                "section_title": a["section_title"],
+                "article_no": a["article_no"],
+                "article_label": a["article_label"],
+                "breadcrumb": breadcrumb,
+                "text": text,
+                "chars": len(text.replace("\n", "")),
+                "n_paragraphs": sum(1 for l in a["lines"] if not RE_KUAN.match(l) and not RE_MU.match(l)),
+                "n_items": sum(1 for l in a["lines"] if RE_KUAN.match(l)),
+                "n_subitems": sum(1 for l in a["lines"] if RE_MU.match(l)),
+                "has_anaphora": bool(RE_ANAPHORA.search(text)),
+                "refs_external": sorted(set(refs_ext)),
+                "refs_internal": sorted(set(refs_int)),
+                "refs_other_law": refs_other,
+                "ref_notes": [],
+                "refs_unresolved": unresolved,
+                "is_deleted": text.strip() in ("（刪除）", "(刪除)"),
+                "source_url": meta.get("來源", "").split(" ")[-1] if is_notice
+                else f"https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode={code}",
+                "license": LICENSE,
+                "compile_cutoff": meta.get("整編截止日"),
+                "corpus_version": CORPUS_VERSION,
+                "text_sha1": hashlib.sha1(text.encode("utf-8")).hexdigest(),
+            }
+            (excluded if rec["is_deleted"] else active).append(rec)
+
+    # v1 條文原樣保留，只更新版本與反向引用
+    records = []
+    for r in v1:
+        r = dict(r)
+        r["corpus_version"] = CORPUS_VERSION
+        records.append(r)
+    records += active
+
+    ids = {r["id"] for r in records}
+    back = {}
+    for r in records:
+        for t in r["refs_external"]:
+            back.setdefault(t, []).append(r["id"])
+    for r in records:
+        r["referenced_by"] = sorted(set(back.get(r["id"], [])))
+
+    def dump(recs, fname):
+        with open(os.path.join(DATA, fname), "w", encoding="utf-8") as f:
+            for r in recs:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+    dump(records, "corpus_v2.jsonl")
+    dump(excluded, "corpus_v2_excluded.jsonl")
+
+    # ---- 報表
+    tz = timezone(timedelta(hours=8))
+    lines = ["# 語料 v2 建構報告", "",
+             f"建構時間：{datetime.now(tz).strftime('%Y-%m-%d %H:%M')}（UTC+8）", "",
+             "## 收錄法規", "",
+             "| 代碼 | 法規 | 修正日期 | 有效條數 | 剔除（刪除） |", "|---|---|---|---|---|"]
+    count = {}
+    for r in records:
+        count[r["law_code"]] = count.get(r["law_code"], 0) + 1
+    excl = {}
+    for r in excluded:
+        excl[r["law_code"]] = excl.get(r["law_code"], 0) + 1
+    seen = []
+    for r in records:
+        if r["law_code"] not in seen:
+            seen.append(r["law_code"])
+            lines.append(f"| `{r['law_code']}` | {r['law_name']} | {r['amended_date']} | "
+                         f"{count[r['law_code']]} | {excl.get(r['law_code'], 0)} |")
+    cs = [r["chars"] for r in records]
+    lines += ["", f"合計 {len(records)} 條有效、{len(excluded)} 條剔除。", "",
+              "## 長度（字元）", "",
+              f"- 最短 {min(cs)}、中位數 {int(statistics.median(cs))}、最長 {max(cs)}", "",
+              "## 交叉引用", ""]
+    dangling = sorted({t for r in records for t in r["refs_external"] + r["refs_internal"] if t not in ids})
+    cross = [(r["id"], t) for r in active for t in r["refs_external"]]
+    lines += [f"- 新增法規引用其他法規條文：{len(cross)} 次",
+              f"- 指向語料外的條號（多為已刪除或範圍外）：{len(dangling)} 個 {' '.join(dangling)}",
+              f"- 引用語料外其他法律：{sum(len(r['refs_other_law']) for r in active)} 次"
+              f"（{'、'.join(sorted({o['law'] for r in active for o in r['refs_other_law']}))}）", "",
+              "## 來源", "",
+              "- 子法：法務部全國法規資料庫「所有條文」頁面，逐部比對頁面文字的 SHA-1 後存成 data/raw/*.txt",
+              "- 金額令：行政院公報第 28 卷第 245 期",
+              "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
+    with open(os.path.join(DATA, "build_report_v2.md"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    print(f"active={len(records)} excluded={len(excluded)} dangling={dangling}")
+
+
+if __name__ == "__main__":
+    main()
