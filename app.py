@@ -18,7 +18,7 @@ import streamlit as st
 from openai import OpenAI
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v1-20261205"
+APP_VERSION = "v1.1-20261205"
 PROMPT_VERSION = "p1"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v1.jsonl")
@@ -38,11 +38,18 @@ EXAMPLES = [
 ]
 
 
+CONFIG_KEYS = {"OPENAI_API_KEY", "APP_PASSWORD", "LOG_WEBHOOK_URL", "LOG_WEBHOOK_TOKEN", "LLM_MODEL",
+               "REASONING_EFFORT", "TOP_K", "MAX_QUESTIONS_PER_SESSION"}
+
+
 def secret(key, default=None):
-    """先讀 Streamlit Secrets，沒有就讀環境變數"""
+    """先讀 Streamlit Secrets（也找得到不小心寫進 [passwords] 區塊裡的設定），沒有就讀環境變數"""
     try:
         if key in st.secrets:
             return st.secrets[key]
+        for section in st.secrets.values():
+            if hasattr(section, "keys") and key in section:
+                return section[key]
     except Exception:
         pass
     return os.environ.get(key, default)
@@ -57,15 +64,39 @@ st.set_page_config(page_title="採購法 RAG", page_icon="⚖️")
 
 
 # ---------------------------------------------------------------- 密碼
+def password_table():
+    """密碼對照表：{標籤: 密碼}。APP_PASSWORD 的標籤是 owner；[passwords] 區塊裡一行一組"""
+    table = {}
+    try:
+        if "passwords" in st.secrets:
+            for label, pw in st.secrets["passwords"].items():
+                if label not in CONFIG_KEYS and str(pw):
+                    table[str(label)] = str(pw)
+    except Exception:
+        pass
+    single = secret("APP_PASSWORD")
+    if single and "owner" not in table:
+        table["owner"] = str(single)
+    return table
+
+
 def require_password():
-    password = secret("APP_PASSWORD")
-    if not password or st.session_state.get("auth_ok"):
+    if st.session_state.get("auth_ok"):
+        return
+    table = password_table()
+    if not table:
+        st.session_state.user_label = ""
         return
     st.title("⚖️ 採購法 RAG")
     entered = st.text_input("請輸入密碼", type="password")
     if entered:
-        if hmac.compare_digest(str(entered), str(password)):
+        matched = None
+        for label, pw in table.items():
+            if hmac.compare_digest(str(entered), pw):
+                matched = label
+        if matched:
             st.session_state.auth_ok = True
+            st.session_state.user_label = matched
             st.rerun()
         st.error("密碼不對")
     st.stop()
@@ -179,7 +210,7 @@ def friendly_error(e):
 
 
 # ---------------------------------------------------------------- log
-LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "question", "answer",
+LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "question", "answer",
               "retrieved_ids", "retrieved_scores", "top1_score", "cited_ids", "cited_not_in_context",
               "top_k", "index_variant", "embed_model", "llm_model", "reasoning_effort",
               "prompt_version", "corpus_version", "corpus_sha", "app_version",
@@ -212,7 +243,8 @@ def write_log(rec):
 
 def ask(question):
     rec = {"log_id": uuid.uuid4().hex[:12], "timestamp": datetime.now(TW).isoformat(timespec="seconds"),
-           "source": "streamlit", "session_id": st.session_state.session_id, "question": question,
+           "source": "streamlit", "session_id": st.session_state.session_id,
+           "user_label": st.session_state.get("user_label", ""), "question": question,
            "answer": "", "retrieved": [], "retrieved_ids": "", "retrieved_scores": "", "top1_score": None,
            "cited_ids": "", "cited_not_in_context": "", "top_k": TOP_K, "index_variant": INDEX_VARIANT,
            "embed_model": EMBED_MODEL, "llm_model": LLM_MODEL, "reasoning_effort": REASONING_EFFORT,
