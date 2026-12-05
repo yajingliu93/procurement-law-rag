@@ -19,7 +19,7 @@ import streamlit as st
 from openai import OpenAI
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.0-20261205"
+APP_VERSION = "v2.0.1-20261205"
 PROMPT_VERSION = "p2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")
@@ -97,7 +97,8 @@ def require_password():
     if entered:
         matched = None
         for label, pw in table.items():
-            if hmac.compare_digest(str(entered), pw):
+            # 轉成 bytes 再比：str 版的 compare_digest 遇到中文或全形字會直接報錯
+            if hmac.compare_digest(str(entered).encode("utf-8"), pw.encode("utf-8")):
                 matched = label
         if matched:
             st.session_state.auth_ok = True
