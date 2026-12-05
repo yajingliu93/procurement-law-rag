@@ -19,7 +19,7 @@ import streamlit as st
 from openai import OpenAI
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.1-20261206"
+APP_VERSION = "v2.2-20261206"
 PROMPT_VERSION = "p2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")
@@ -327,7 +327,8 @@ LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "ques
               "cited_not_in_corpus",
               "top_k", "index_variant", "embed_model", "llm_model", "reasoning_effort",
               "prompt_version", "corpus_version", "corpus_sha", "app_version",
-              "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time"]
+              "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time",
+              "event", "ref_log_id", "rating", "feedback_comment"]
 
 
 def write_log(rec):
@@ -356,7 +357,7 @@ def write_log(rec):
 
 def ask(question):
     rec = {"log_id": uuid.uuid4().hex[:12], "timestamp": datetime.now(TW).isoformat(timespec="seconds"),
-           "source": "streamlit", "session_id": st.session_state.session_id,
+           "event": "ask", "source": "streamlit", "session_id": st.session_state.session_id,
            "user_label": st.session_state.get("user_label", ""), "question": question,
            "answer": "", "retrieved": [], "retrieved_ids": "", "retrieved_scores": "", "top1_score": None,
            "cited_ids": "", "cited_not_in_context": "", "cited_not_in_corpus": "", "top_k": TOP_K, "index_variant": INDEX_VARIANT,
@@ -397,6 +398,43 @@ def ask(question):
     return rec
 
 
+# ---------------------------------------------------------------- 回饋（👍／👎，另記一筆 log，用 ref_log_id 對回原本那題）
+def feedback_log(rec, rating, comment=""):
+    return {"log_id": uuid.uuid4().hex[:12], "timestamp": datetime.now(TW).isoformat(timespec="seconds"),
+            "event": "feedback", "source": "streamlit", "session_id": st.session_state.session_id,
+            "user_label": st.session_state.get("user_label", ""), "question": rec["question"],
+            "ref_log_id": rec["log_id"], "rating": rating, "feedback_comment": comment,
+            "prompt_version": PROMPT_VERSION, "corpus_version": DATA["version"], "app_version": APP_VERSION,
+            "ack_time": st.session_state.get("ack_time", "")}
+
+
+def send_rating(rec, rating):
+    rec["feedback"] = rating
+    write_log(feedback_log(rec, rating))
+
+
+def send_comment(rec):
+    text = str(st.session_state.get(f"fbc_{rec['log_id']}", "")).strip()[:MAX_QUESTION_CHARS]
+    if text:
+        rec["feedback_comment"] = text
+        write_log(feedback_log(rec, rec.get("feedback"), text))
+
+
+def show_feedback(rec):
+    lid = rec["log_id"]
+    if rec.get("feedback") is None:
+        c1, c2, _ = st.columns([1, 1, 6])
+        c1.button("👍", key=f"up_{lid}", on_click=send_rating, args=(rec, 1), help="這個回答有幫助")
+        c2.button("👎", key=f"down_{lid}", on_click=send_rating, args=(rec, -1), help="這個回答有問題")
+        return
+    st.caption(f"已收到回饋 {'👍' if rec['feedback'] == 1 else '👎'}，謝謝")
+    if rec.get("feedback_comment"):
+        st.caption("補充說明已送出")
+        return
+    st.text_input("想補充哪裡好、哪裡不對嗎？（選填，一樣不要輸入個案資訊）", key=f"fbc_{lid}")
+    st.button("送出補充", key=f"fbs_{lid}", on_click=send_comment, args=(rec,))
+
+
 # ---------------------------------------------------------------- 顯示
 def show_answer(rec):
     if rec["error"]:
@@ -418,6 +456,7 @@ def show_answer(rec):
             st.text(r["text"])
     st.caption(f"⏱️ 檢索 {rec['sec_retrieval']} 秒｜生成 {rec['sec_llm']} 秒｜"
                f"token {rec['tokens_in']} 進 / {rec['tokens_out']} 出")
+    show_feedback(rec)
 
 
 # ---------------------------------------------------------------- 頁面
