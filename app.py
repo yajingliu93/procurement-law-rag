@@ -19,7 +19,7 @@ import streamlit as st
 from openai import OpenAI
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.0.1-20261205"
+APP_VERSION = "v2.1-20261206"
 PROMPT_VERSION = "p2"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")
@@ -109,6 +109,31 @@ def require_password():
 
 
 require_password()
+
+
+# ---------------------------------------------------------------- 使用前確認（每次開頁面都要勾一次）
+ACK_LABEL = "我了解：只問法規通則，不輸入案名、廠商、底價、預算細節、評選委員等個案資訊"
+
+
+def require_ack():
+    if st.session_state.get("ack_time"):
+        return
+    st.title("⚖️ 採購法 RAG")
+    st.warning(
+        "**使用前請先確認**\n\n"
+        "- 這個工具用公開的法規回答問題，但你輸入的問題會送到國外的 AI 服務（OpenAI），也會記進 log\n"
+        "- 請只問法規通則，**不要輸入**案名、廠商名稱、底價、預算細節、評選委員名單等個案資訊"
+        "（政府採購法第34條、行政院生成式AI參考指引第四點）\n"
+        "- 例如「我們這案 480 萬想直接找 A 公司」，請改成「400 到 500 萬的勞務案，什麼情況可以限制性招標？」\n"
+        "- 回答僅供參考，不是法律意見，請回頭核對條文"
+    )
+    if st.checkbox(ACK_LABEL):
+        st.session_state.ack_time = datetime.now(TW).isoformat(timespec="seconds")
+        st.rerun()
+    st.stop()
+
+
+require_ack()
 
 
 # ---------------------------------------------------------------- 載入語料與索引
@@ -302,7 +327,7 @@ LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "ques
               "cited_not_in_corpus",
               "top_k", "index_variant", "embed_model", "llm_model", "reasoning_effort",
               "prompt_version", "corpus_version", "corpus_sha", "app_version",
-              "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error"]
+              "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time"]
 
 
 def write_log(rec):
@@ -338,7 +363,8 @@ def ask(question):
            "embed_model": EMBED_MODEL, "llm_model": LLM_MODEL, "reasoning_effort": REASONING_EFFORT,
            "prompt_version": PROMPT_VERSION, "corpus_version": DATA["version"], "corpus_sha": DATA["sha"],
            "app_version": APP_VERSION, "sec_retrieval": None, "sec_llm": None, "sec_total": None,
-           "tokens_in": None, "tokens_out": None, "error": ""}
+           "tokens_in": None, "tokens_out": None, "error": "",
+           "ack_time": st.session_state.get("ack_time", "")}
     t0 = time.time()
     try:
         hits = search(embed(question), TOP_K)
@@ -415,12 +441,13 @@ with st.sidebar:
             st.session_state.pending = ex
     st.divider()
     st.caption(f"本次已問 {len(st.session_state.history)} / {MAX_QUESTIONS} 題")
-    st.caption("你的提問與回答會被記錄，用來改進這個工具。請不要輸入個資或機密。")
+    st.caption("你的提問與回答會被記錄，用來改進這個工具。只問法規通則，不要輸入個案資訊、個資或機密。")
     st.caption(f"{APP_VERSION}｜語料 {DATA['version']}（{DATA['sha']}）｜{EMBED_MODEL}｜{LLM_MODEL}｜top-{TOP_K}")
     st.caption(f"向量：{DATA['n_reused']} 條沿用、{DATA['n_embedded']} 條啟動時建立")
 
 st.title("⚖️ 採購法 RAG")
 st.caption("問政府採購法規的問題，回答會標出依據的條文")
+st.caption("🔒 只問法規通則，不輸入案名、廠商、底價、預算細節、評選委員等個案資訊")
 
 for rec in st.session_state.history:
     with st.chat_message("user"):
@@ -432,7 +459,7 @@ limit_reached = len(st.session_state.history) >= MAX_QUESTIONS
 if limit_reached:
     st.info(f"這次已經問了 {MAX_QUESTIONS} 題，重新整理頁面可以再開始")
 
-typed = st.chat_input("輸入問題，例如：哪些情形可以免收押標金？", disabled=limit_reached)
+typed = st.chat_input("只問法規通則，例如：哪些情形可以免收押標金？", disabled=limit_reached)
 question = typed or st.session_state.pop("pending", None)
 
 if question and not limit_reached:
