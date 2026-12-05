@@ -1,0 +1,5 @@
+streamlit>=1.50
+openai>=1.60
+numpy>=1.26
+requests>=2.31
+tzdata

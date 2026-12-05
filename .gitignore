@@ -1,0 +1,11 @@
+# 金鑰與密碼：絕對不能進 GitHub
+.streamlit/secrets.toml
+
+# 問答紀錄（可能含使用者的提問）
+logs/
+
+# Python 與系統暫存
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
