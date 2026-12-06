@@ -33,7 +33,8 @@ CN_DIGIT = {"零": 0, "一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6
 RE_REF = re.compile(r"第([一二三四五六七八九十百零]+)條(?:之([一二三四五六七八九十]+))?")
 RE_CHAPTER = re.compile(r"^第\s*([一二三四五六七八九十百]+)\s*章\s*(.*)$")
 RE_SECTION = re.compile(r"^第\s*([一二三四五六七八九十百]+)\s*節\s*(.*)$")
-RE_ARTICLE = re.compile(r"^第\s*([0-9]+(?:-[0-9]+)?)\s*條$")
+RE_ROMAN_CHAPTER = re.compile(r"^([壹貳參肆伍陸柒捌玖拾]+)、\s*(.*)$")              # 行政規則的「壹、總則」
+RE_ARTICLE = re.compile(r"^第\s*([0-9]+(?:-[0-9]+)?)\s*[條點]$")      # 行政規則以「點」編號
 RE_KUAN = re.compile(r"^[一二三四五六七八九十]+、")
 RE_MU = re.compile(r"^（[一二三四五六七八九十]+）")
 RE_ANAPHORA = re.compile(r"前(?:項|條|款|目|二項|三項|二款|二條)|同(?:項|條|款)")
@@ -81,7 +82,7 @@ def parse_raw(path):
                 meta[k.strip()] = v.strip()
             elif line.startswith("## "):
                 head = line[3:].strip()
-                mc, ms = RE_CHAPTER.match(head), RE_SECTION.match(head)
+                mc, ms = RE_CHAPTER.match(head) or RE_ROMAN_CHAPTER.match(head), RE_SECTION.match(head)
                 if mc:
                     chapter_no, chapter_title = mc.group(1), mc.group(2).strip()
                     section_no = section_title = None
@@ -122,12 +123,15 @@ def main():
     active, excluded = [], []
     for code, (meta, arts) in laws.items():
         name = meta["法規名稱"]
-        is_notice = not code.startswith("A00")
+        is_rule = meta.get("編號單位") == "點"                 # 行政規則（採購契約要項）
+        is_notice = not code.startswith("A00") and not is_rule
         for a in arts:
             text = "\n".join(a["lines"])
             aid = f"{code}-{a['article_no']}"
             if is_notice:
                 breadcrumb = f"工程會令 {name}（111年12月23日工程企字第1110100798號，112年1月1日生效）"
+            elif a["chapter_no"] and is_rule:
+                breadcrumb = f"{name} {a['chapter_no']}、{a['chapter_title']} {a['article_label']}"
             elif a["chapter_no"]:
                 breadcrumb = f"{name} 第{a['chapter_no']}章 {a['chapter_title']} {a['article_label']}"
             else:
@@ -171,7 +175,7 @@ def main():
                 "id": aid,
                 "law_code": code,
                 "law_name": name,
-                "law_level": "主管機關令" if is_notice else "命令",
+                "law_level": "主管機關令" if is_notice else ("行政規則" if is_rule else "命令"),
                 "amended_date": meta.get("修正日期"),
                 "chapter_no": a["chapter_no"],
                 "chapter_title": a["chapter_title"],
@@ -192,7 +196,7 @@ def main():
                 "ref_notes": [],
                 "refs_unresolved": unresolved,
                 "is_deleted": text.strip() in ("（刪除）", "(刪除)"),
-                "source_url": meta.get("來源", "").split(" ")[-1] if is_notice
+                "source_url": meta.get("來源", "").split(" ")[-1] if (is_notice or is_rule)
                 else f"https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode={code}",
                 "license": LICENSE,
                 "compile_cutoff": meta.get("整編截止日"),
@@ -257,7 +261,8 @@ def main():
               "## 來源", "",
               "- 子法：法務部全國法規資料庫「所有條文」頁面，逐部比對頁面文字的 SHA-1 後存成 data/raw/*.txt",
               "- v4 新增的三部（A0030064、A0030093、A0030095）取自 mojLawSplitJSON 鏡像（全國法規資料庫開放資料），"
-              "轉檔前先拿鏡像和既有 11 部已複核子法逐條比對，220 條完全相同；三部仍待官方頁面 SHA-1 複核",
+              "轉檔前先拿鏡像和既有 11 部已複核子法逐條比對，220 條完全相同；之後再以內建瀏覽器擷取官方頁面逐條比對 SHA-1，45 條完全相符",
+              "- v5 新增採購契約要項（行政規則，以「點」編號）：工程會網站所附 ODT 檔，解析段落後轉檔，全文 SHA-1 與瀏覽器端計算結果相符",
               "- 金額令：行政院公報第 28 卷第 245 期",
               "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
     with open(os.path.join(DATA, f"build_report_{CORPUS_VERSION}.md"), "w", encoding="utf-8") as f:

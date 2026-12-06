@@ -51,7 +51,7 @@ assert "tier" in rag.features
 
 # 資料範圍從語料產生，不會跟收錄的法規對不上
 assert "機關委託資訊服務廠商評選及計費辦法" in rag.system_prompt and "{scope}" not in rag.system_prompt
-assert f"{len(rag.laws) - 3} 部子法" in rag.system_prompt
+assert f"{len(rag.laws) - 4} 部子法" in rag.system_prompt
 
 # v4 新收的三部可以被引用解析
 ans4 = "（招標期限標準第2條）（共同投標辦法第4條）（採購人員倫理準則第7條）（招標期限標準第4-1條）"
@@ -76,5 +76,12 @@ ctx = dd.format_context([("A0030076-8", 0.9)])
 assert "【與機關委託資訊服務廠商評選及計費辦法第11條文字相同】" in ctx, ctx[:200]
 _, ex = dd.build_extras("議價", [("A0030078-12", 0.9)])
 assert "A0030076-9" not in [cid for cid, _ in ex]       # 同文的不會再被當補充條文帶進來
+
+# v5 行政規則以「點」編號
+ans5 = "依採購契約要項第45點，逾期違約金上限為契約價金總額百分之二十（採購契約要項第四十六點、第47點）。"
+assert rag.extract_citations(ans5) == ["PCC0880525-45", "PCC0880525-46", "PCC0880525-47"], rag.extract_citations(ans5)
+assert rag.label_of("PCC0880525-45") == "採購契約要項第45點"
+assert rag.label_of("A0030057-22") == "政府採購法第22條"
+assert "行政規則採購契約要項（以「點」編號）" in rag.scope and "14 部子法" in rag.scope, rag.scope
 
 print("rag_core tests passed")

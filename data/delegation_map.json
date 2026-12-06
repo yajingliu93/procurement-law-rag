@@ -1,9 +1,9 @@
 {
- "corpus_version": "v4",
+ "corpus_version": "v5",
  "n_clauses": 39,
  "n_articles": 33,
  "n_sublaws": 42,
- "n_in_corpus": 16,
+ "n_in_corpus": 17,
  "articles_without_match": [
   "11",
   "70"
@@ -312,9 +312,9 @@
    "sublaws": [
     {
      "name": "採購契約要項",
-     "code": null,
+     "code": "PCC0880525",
      "note": "工程會行政規則，以「點」編號；各類契約範本另由工程會公告",
-     "in_corpus": false
+     "in_corpus": true
     }
    ]
   },

@@ -14,10 +14,10 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c4-20261206"
+CORE_VERSION = "c5-20261206"
 PROMPT_VERSION = "p6"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
-CORPUS_FILE = "data/corpus_v4.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
+CORPUS_FILE = "data/corpus_v5.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
 DEFAULT_FEATURES = "amount,xref,tier,dedup"
 ALL_FEATURES = ("amount", "xref", "tier", "dedup", "decompose", "glossary")
 EXTRA_MAX = 6        # 檢索以外另外帶入的條文上限
@@ -71,7 +71,9 @@ def law_list(corpus):
     laws = []
     for r in corpus:
         if not laws or laws[-1]["code"] != r["law_code"]:
-            laws.append({"code": r["law_code"], "name": r["law_name"], "amended": r["amended_date"], "n": 0})
+            laws.append({"code": r["law_code"], "name": r["law_name"], "amended": r["amended_date"], "n": 0,
+                         "unit": "點" if r["article_label"].endswith("點") else "條",
+                         "level": r.get("law_level", "命令")})
         laws[-1]["n"] += 1
     return laws
 
@@ -225,13 +227,17 @@ class LawRAG:
         num = r"(\d+|[一二三四五六七八九十百零〇]+)"
         names = sorted((n for n, c in self.law_code.items() if c != NOTICE), key=len, reverse=True)
         self.re_cite = re.compile("(" + "|".join(map(re.escape, names)) + r")\s*第\s*" + num
-                                  + r"(?:\s*-\s*(\d+))?\s*條(?:之" + num + ")?")
+                                  + r"(?:\s*-\s*(\d+))?\s*[條點](?:之" + num + ")?")
         self.re_more = re.compile(r"(?:\s*第\s*\S{1,4}?\s*[項款目])*\s*(?:、|，|,|及|與|和|或)\s*第\s*" + num
-                                  + r"(?:\s*-\s*(\d+))?\s*條(?:之" + num + ")?")
+                                  + r"(?:\s*-\s*(\d+))?\s*[條點](?:之" + num + ")?")
+        self.unit = {law["code"]: law["unit"] for law in self.laws}
         self.re_notice = re.compile(r"工程會金額令|金額令|查核金額、公告金額及中央機關小額採購金額")
-        subs = [law["name"] for law in self.laws if law["code"] not in (PARENT, RULES, NOTICE)]
+        subs = [law["name"] for law in self.laws
+                if law["code"] not in (PARENT, RULES, NOTICE) and law["level"] != "行政規則"]
+        admin = [law["name"] for law in self.laws if law["level"] == "行政規則"]
         self.scope = (f"政府採購法、政府採購法施行細則、{len(subs)} 部子法（{'、'.join(subs)}），"
-                      "以及工程會金額令（查核金額、公告金額、中央機關小額採購金額，民國112年1月1日生效）。")
+                      + (f"行政規則{'、'.join(admin)}（以「點」編號），" if admin else "")
+                      + "以及工程會金額令（查核金額、公告金額、中央機關小額採購金額，民國112年1月1日生效）。")
         self.system_prompt = SYSTEM_PROMPT.replace("{scope}", self.scope)
         # 同文合併：不同法規裡文字完全相同的條文（例如專業服務、資訊服務兩部評選辦法的議價條文）
         groups = {}
@@ -403,7 +409,7 @@ class LawRAG:
         code, _, art = cid.partition("-")
         if code == NOTICE:
             return self.law_short[NOTICE]
-        return f"{self.law_short.get(code, code)}第{art}條"
+        return f"{self.law_short.get(code, code)}第{art}{self.unit.get(code, '條')}"
 
     # ---- 一題從頭到尾
     def answer(self, question, out=None):

@@ -37,7 +37,7 @@
 
 ## 語料
 
-v4，共 480 條：
+v5，共 555 條（點）：
 
 | 法規 | 修正日期 | 收錄條數 |
 |---|---|---|
@@ -57,20 +57,22 @@ v4，共 480 條：
 | 共同投標辦法 | 民國 96 年 5 月 22 日 | 17 |
 | 招標期限標準 | 民國 98 年 8 月 31 日 | 13 |
 | 採購人員倫理準則 | 民國 88 年 4 月 26 日 | 15 |
+| 採購契約要項（工程會行政規則，以「點」編號） | 民國 108 年 8 月 6 日 | 75 點 |
 | 工程會令：查核金額、公告金額及中央機關小額採購金額（112 年 1 月 1 日生效） | 民國 111 年 12 月 23 日 | 1 |
 
 - 以「條」為單位切塊；內容只有「（刪除）」的條文不收（採購法與細則 14 條、子法 2 條）
 - 來源：法務部全國法規資料庫（子法整編截止日民國 115 年 11 月 27 日；採購法與細則沿用 v1，整編截止日 115 年 8 月 21 日，之後未修正）；金額令取自行政院公報第 28 卷第 245 期
 - 每條記錄交叉引用：子法引用「本法第 X 條」會連到政府採購法那一條，引用其他子法也會連過去
 - 依著作權法第 9 條，法律與命令不得為著作權之標的；資料庫內容依政府資料開放授權條款第 1 版提供
-- 重建方式：`python3 scripts/build_corpus.py v4`，每一版收哪些法規寫在 `data/corpus_manifest.json`，報告見 `data/build_report_v4.md`
+- 重建方式：`python3 scripts/build_corpus.py v5`，每一版收哪些法規寫在 `data/corpus_manifest.json`，報告見 `data/build_report_v5.md`
 - v3 新增的三部先用雲端瀏覽器讀取頁面文字轉存，再用內建瀏覽器重新擷取官方頁面比對 SHA-1，三部都完全相符
-- v4 新增的三部取自 [mojLawSplitJSON](https://github.com/kong0107/mojLawSplitJSON) 鏡像（全國法規資料庫開放資料轉成的逐條 JSON，資料日 115 年 11 月 20 日），轉檔腳本 `scripts/import_mirror.py`。採用前先拿鏡像和既有 11 部已複核的子法逐條比對，220 條完全相同；三部仍待官方頁面 SHA-1 複核
+- v4 新增的三部取自 [mojLawSplitJSON](https://github.com/kong0107/mojLawSplitJSON) 鏡像（全國法規資料庫開放資料轉成的逐條 JSON，資料日 115 年 11 月 20 日），轉檔腳本 `scripts/import_mirror.py`。採用前先拿鏡像和既有 11 部已複核的子法逐條比對，220 條完全相同；三部轉檔後再用內建瀏覽器擷取官方頁面逐條比對 SHA-1，45 條完全相符
+- 採購契約要項不在全國法規資料庫，取自工程會網站所附 ODT 檔（解析段落後轉檔），全文 SHA-1 與瀏覽器端計算結果相符；保留原檔排版中的空白（例如「(二　十)」）
 - 鏡像與 v1 的政府採購法有 6 條只差在冒號字形（`︰` 與 `：`），其餘相同
 
 ### 授權子法地圖
 
-政府採購法有 33 條授權主管機關訂定規定（「由主管機關定之」等）。對照工程會主管的現行法規，共對到 42 部子法或令，目前收了 16 部；逐條對照與未收清單見 [`data/delegation_map.md`](data/delegation_map.md)，產生方式見 `scripts/build_delegation_map.py`。第 11 條、第 70 條在鏡像裡對不到子法，待人工查。
+政府採購法有 33 條授權主管機關訂定規定（「由主管機關定之」等）。對照工程會主管的現行法規，共對到 42 部子法或令，目前收了 17 部；逐條對照與未收清單見 [`data/delegation_map.md`](data/delegation_map.md)，產生方式見 `scripts/build_delegation_map.py`。第 11 條、第 70 條在鏡像裡對不到子法，待人工查。
 
 ## 檢索測試
 
@@ -100,13 +102,14 @@ v4，共 480 條：
 | `rag_core.py` | 核心：檢索、補條文、金額級距、引用解析、提示詞。網站和 Colab 筆記本都讀這一份 |
 | `app.py` | Streamlit 介面：密碼、使用前確認、log、回饋；問答呼叫 `rag_core` |
 | `tests/test_rag_core.py` | 不需 API 的測試（金額解析、級距邊界、引用解析、補條文）：`python3 tests/test_rag_core.py` |
-| `data/corpus_v4.jsonl` | 目前使用的語料：480 條條文與欄位（章節、交叉引用等）；`rag_core.py` 的 `CORPUS_FILE` 指定用哪一版 |
-| `data/corpus_v3.jsonl` | 上一版語料（435 條），保留作比較 |
+| `data/corpus_v5.jsonl` | 目前使用的語料：555 條（點）條文與欄位（章節、交叉引用等）；`rag_core.py` 的 `CORPUS_FILE` 指定用哪一版 |
+| `data/corpus_v4.jsonl` | 上一版語料（480 條），保留作比較 |
+| `data/corpus_v3.jsonl` | 更早的語料（435 條），保留作比較 |
 | `data/corpus_v2.jsonl` | 更早的語料（377 條），保留作比較 |
 | `data/corpus_v1.jsonl` | 上一版語料（採購法＋細則 236 條），保留作比較 |
 | `data/raw/` | 子法與金額令原文，建構語料的輸入 |
 | `data/index_text-embedding-3-large_B.npz` | v1 的 236 條向量；其餘條文 app 啟動時自動補算 |
-| `scripts/build_corpus.py` | 從 v1 語料與 `data/raw/` 建出指定版本的語料，例如 `python3 scripts/build_corpus.py v4` |
+| `scripts/build_corpus.py` | 從 v1 語料與 `data/raw/` 建出指定版本的語料，例如 `python3 scripts/build_corpus.py v5` |
 | `scripts/import_mirror.py` | 把 mojLawSplitJSON 鏡像的法規 JSON 轉成 `data/raw/` 格式；`--check` 和既有檔逐條比對 |
 | `scripts/build_delegation_map.py` | 產生授權子法地圖 `data/delegation_map.md`／`.json` |
 | `data/corpus_manifest.json` | 每一版語料收哪些 `data/raw/` 檔案 |
