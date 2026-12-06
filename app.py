@@ -6,6 +6,7 @@
 """
 import csv
 import hmac
+import importlib
 import json
 import os
 import sys
@@ -21,8 +22,15 @@ from openai import OpenAI
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rag_core as core  # noqa: E402
 
+# Streamlit 重跑 app.py 時不會自動重新載入 rag_core（模組留在記憶體裡），
+# 推新版後會出現「app 是新的、核心是舊的」。檔案時間變了就重新載入。
+_CORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rag_core.py")
+if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
+    core = importlib.reload(core)
+    core._loaded_mtime = os.path.getmtime(_CORE_FILE)
+
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.4.1-20261206"
+APP_VERSION = "v2.4.2-20261206"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")
@@ -73,6 +81,12 @@ MAX_QUESTIONS = int(secret("MAX_QUESTIONS_PER_SESSION", 30))
 FEATURES = core.parse_features(secret("FEATURES", core.DEFAULT_FEATURES))
 
 st.set_page_config(page_title="採購法 RAG", page_icon="⚖️")
+# 手機上輸入框底下有 Streamlit 平台的徽章（紅色皇冠），app 拿不掉，只能把輸入框往上推，避免誤按
+st.markdown("""<style>
+@media (max-width: 768px) {
+  [data-testid="stBottomBlockContainer"], [data-testid="stBottom"] > div { padding-bottom: 84px !important; }
+}
+</style>""", unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------- 密碼
@@ -265,13 +279,15 @@ def feedback_log(rec, rating, comment=""):
 
 
 def send_rating(rec, rating):
+    if rec.get("feedback") is not None:      # 手機上連點兩下只記一次
+        return
     rec["feedback"] = rating
     write_log(feedback_log(rec, rating))
 
 
 def send_comment(rec):
     text = str(st.session_state.get(f"fbc_{rec['log_id']}", "")).strip()[:MAX_QUESTION_CHARS]
-    if text:
+    if text and not rec.get("feedback_comment"):
         rec["feedback_comment"] = text
         write_log(feedback_log(rec, rec.get("feedback"), text))
 
