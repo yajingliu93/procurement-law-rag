@@ -82,7 +82,9 @@ v2，共 377 條：
 
 | 檔案 | 內容 |
 |---|---|
-| `app.py` | Streamlit 介面與問答流程 |
+| `rag_core.py` | 核心：檢索、補條文、金額級距、引用解析、提示詞。網站和 Colab 筆記本都讀這一份 |
+| `app.py` | Streamlit 介面：密碼、使用前確認、log、回饋；問答呼叫 `rag_core` |
+| `tests/test_rag_core.py` | 不需 API 的測試（金額解析、級距邊界、引用解析、補條文）：`python3 tests/test_rag_core.py` |
 | `data/corpus_v2.jsonl` | 目前使用的語料：377 條條文與欄位（章節、交叉引用等） |
 | `data/corpus_v1.jsonl` | 上一版語料（採購法＋細則 236 條），保留作比較 |
 | `data/raw/` | 子法與金額令原文，建構語料的輸入 |
