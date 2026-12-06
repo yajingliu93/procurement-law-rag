@@ -14,12 +14,12 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c3-20261206"
-PROMPT_VERSION = "p5"
+CORE_VERSION = "c4-20261206"
+PROMPT_VERSION = "p6"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
-CORPUS_FILE = "data/corpus_v3.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
-DEFAULT_FEATURES = "amount,xref,tier"
-ALL_FEATURES = ("amount", "xref", "tier", "decompose", "glossary")
+CORPUS_FILE = "data/corpus_v4.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
+DEFAULT_FEATURES = "amount,xref,tier,dedup"
+ALL_FEATURES = ("amount", "xref", "tier", "dedup", "decompose", "glossary")
 EXTRA_MAX = 6        # 檢索以外另外帶入的條文上限
 XREF_MAX = 3         # 其中順著引用關係帶入的上限
 
@@ -42,7 +42,8 @@ SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據�
 5. 條文寫「由主管機關定之」這類授權規定時照實轉述；被授權的內容剛好在參考條文裡，就引用那一條。
 6. 用台灣繁體中文，少用艱深法律用語；非用不可的術語，第一次出現時用一句話解釋。
 7. 參考條文裡標【補充】的，是系統依金額或條文引用關係另外帶入的，和檢索到的條文一樣可以引用。
-8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；那是系統依工程會金額令算出來的，提到時寫「依工程會金額令」，不要說成使用者提供的。說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。"""
+8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；那是系統依工程會金額令算出來的，提到時寫「依工程會金額令」，不要說成使用者提供的。說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。
+9. 條文標【與某某第X條文字相同】時，代表另一部法規有一字不差的條文。引用時選和問題情境相符的那部（例如問資訊服務就引資訊服務廠商評選及計費辦法）；情境不明時兩部都列。"""
 
 DECOMPOSE_PROMPT = """把使用者關於政府採購法規的問題，拆成最多 3 個可以分別去查條文的小問題。
 例如「委託研究案 500 萬要怎麼招標、要不要監辦」可拆成：委託研究屬於哪一種採購／公告金額以上的勞務採購要用什麼招標方式／公告金額以上的採購誰要監辦。
@@ -232,6 +233,11 @@ class LawRAG:
         self.scope = (f"政府採購法、政府採購法施行細則、{len(subs)} 部子法（{'、'.join(subs)}），"
                       "以及工程會金額令（查核金額、公告金額、中央機關小額採購金額，民國112年1月1日生效）。")
         self.system_prompt = SYSTEM_PROMPT.replace("{scope}", self.scope)
+        # 同文合併：不同法規裡文字完全相同的條文（例如專業服務、資訊服務兩部評選辦法的議價條文）
+        groups = {}
+        for r in corpus:
+            groups.setdefault(re.sub(r"\s+", "", r["text"]), []).append(r["id"])
+        self.twins = {i: [j for j in g if j != i] for g in groups.values() if len(g) > 1 for i in g}
 
     def variant(self, **changes):
         """同一份語料和向量、換設定的副本，用來比較功能開關，例如 rag.variant(features="amount,tier")"""
@@ -252,10 +258,31 @@ class LawRAG:
         resp = self.client.embeddings.create(model=self.embed_model, input=[text])
         return normalize(resp.data[0].embedding)
 
+    def twins_of(self, cid):
+        """和這條文字完全相同的其他條文（dedup 開啟時才算）"""
+        return self.twins.get(cid, []) if "dedup" in self.features else []
+
+    def covered(self, ids):
+        """已經在參考條文裡的 id，加上和它們同文的條文"""
+        out = set(ids)
+        for cid in ids:
+            out.update(self.twins_of(cid))
+        return out
+
     def search(self, query_vec, k):
+        """取前 k 名；dedup 開啟時，同文的條文只佔一格（取分數最高的那條當代表）"""
         scores = self.vecs @ query_vec
-        order = np.argsort(-scores)[:k]
-        return [(self.ids[i], float(scores[i])) for i in order]
+        out, taken = [], set()
+        for i in np.argsort(-scores):
+            cid = self.ids[i]
+            if cid in taken:
+                continue
+            out.append((cid, float(scores[i])))
+            taken.add(cid)
+            taken.update(self.twins_of(cid))
+            if len(out) >= k:
+                break
+        return out
 
     def decompose(self, question):
         resp = call_llm(self.client, self.llm_model,
@@ -273,12 +300,12 @@ class LawRAG:
         resp = self.client.embeddings.create(model=self.embed_model, input=[question] + subs)
         vecs = [normalize(d.embedding) for d in resp.data]
         hits = self.search(vecs[0], self.top_k)
-        seen = {cid for cid, _ in hits}
+        seen = self.covered([cid for cid, _ in hits])
         for v in vecs[1:]:
             for cid, sc in self.search(v, 3):
                 if cid not in seen:
                     hits.append((cid, sc))
-                    seen.add(cid)
+                    seen.update(self.covered([cid]))
         return hits[:self.top_k + 3], subs, usage
 
     # ---- 檢索以外另外帶入的條文
@@ -318,7 +345,7 @@ class LawRAG:
         tier_note, extras = self.amount_context(question)
         if "xref" in self.features:
             extras += self.xref_extras(hits)[:20]
-        taken, out, n_xref = {cid for cid, _ in hits}, [], 0
+        taken, out, n_xref = self.covered([cid for cid, _ in hits]), [], 0
         for cid, why in extras:
             if cid in taken or cid not in self.by_id:
                 continue
@@ -327,16 +354,21 @@ class LawRAG:
                     continue
                 n_xref += 1
             out.append((cid, why))
-            taken.add(cid)
+            taken.update(self.covered([cid]))
             if len(out) >= EXTRA_MAX:
                 break
         return tier_note, out
 
+    def same_text_note(self, cid):
+        tw = self.twins_of(cid)
+        return f"【與{'、'.join(self.label_of(t) for t in tw)}文字相同】" if tw else ""
+
     def format_context(self, hits, extras=(), tier_note=""):
         b = self.by_id
-        parts = [f"[{i}] {b[cid]['breadcrumb']}（{cid}）\n{b[cid]['text']}" for i, (cid, _) in enumerate(hits, 1)]
+        parts = [f"[{i}] {b[cid]['breadcrumb']}（{cid}）{self.same_text_note(cid)}\n{b[cid]['text']}"
+                 for i, (cid, _) in enumerate(hits, 1)]
         for j, (cid, why) in enumerate(extras, len(hits) + 1):
-            parts.append(f"[{j}] {b[cid]['breadcrumb']}（{cid}）【補充：{why}】\n{b[cid]['text']}")
+            parts.append(f"[{j}] {b[cid]['breadcrumb']}（{cid}）【補充：{why}】{self.same_text_note(cid)}\n{b[cid]['text']}")
         text = "\n\n".join(parts)
         if tier_note:
             text += "\n\n【程式計算的金額級距】\n" + tier_note
@@ -381,8 +413,11 @@ class LawRAG:
         hits, subs, dec_usage = self.retrieve(question)
         tier_note, extras = self.build_extras(question, hits)
         t1 = time.time()
-        ids = [cid for cid, _ in hits] + [cid for cid, _ in extras]
+        ids = self.covered([cid for cid, _ in hits] + [cid for cid, _ in extras])
+        merged = [[cid] + self.twins_of(cid) for cid, _ in list(hits) + list(extras) if self.twins_of(cid)]
         out.update({
+            "merged": merged,
+            "merged_ids": "；".join("=".join(g) for g in merged),
             "extras": [{"id": cid, "why": why} for cid, why in extras],
             "added_ids": " ".join(cid for cid, _ in extras),
             "added_reasons": "；".join(f"{cid}:{why}" for cid, why in extras),

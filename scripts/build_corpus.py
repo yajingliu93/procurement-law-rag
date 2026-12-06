@@ -256,6 +256,8 @@ def main():
               f"（{'、'.join(sorted({o['law'] for r in active for o in r['refs_other_law']}))}）", "",
               "## 來源", "",
               "- 子法：法務部全國法規資料庫「所有條文」頁面，逐部比對頁面文字的 SHA-1 後存成 data/raw/*.txt",
+              "- v4 新增的三部（A0030064、A0030093、A0030095）取自 mojLawSplitJSON 鏡像（全國法規資料庫開放資料），"
+              "轉檔前先拿鏡像和既有 11 部已複核子法逐條比對，220 條完全相同；三部仍待官方頁面 SHA-1 複核",
               "- 金額令：行政院公報第 28 卷第 245 期",
               "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
     with open(os.path.join(DATA, f"build_report_{CORPUS_VERSION}.md"), "w", encoding="utf-8") as f:

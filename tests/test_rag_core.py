@@ -53,4 +53,28 @@ assert "tier" in rag.features
 assert "機關委託資訊服務廠商評選及計費辦法" in rag.system_prompt and "{scope}" not in rag.system_prompt
 assert f"{len(rag.laws) - 3} 部子法" in rag.system_prompt
 
+# v4 新收的三部可以被引用解析
+ans4 = "（招標期限標準第2條）（共同投標辦法第4條）（採購人員倫理準則第7條）（招標期限標準第4-1條）"
+assert rag.extract_citations(ans4) == ["A0030093-2", "A0030064-4", "A0030095-7", "A0030093-4-1"], \
+    rag.extract_citations(ans4)
+
+# 同文合併：文字完全相同的條文只佔一格，log 記下合併了哪些
+assert "A0030078-11" in rag.twins["A0030076-8"]
+idx = {cid: i for i, cid in enumerate(rag.ids)}
+vecs = np.full((len(corpus), 4), 0.01, dtype=np.float32)
+q = np.array([1, 0, 0, 0], dtype=np.float32)
+for rank, cid in enumerate(["A0030076-8", "A0030078-11", "A0030057-1", "A0030057-2", "A0030057-3",
+                            "A0030057-4", "A0030057-5"]):
+    vecs[idx[cid]] = [1 - rank * 0.01, 0.1, 0, 0]
+dd = core.LawRAG(corpus, vecs, client=None)
+hits = [cid for cid, _ in dd.search(q, 5)]
+assert hits == ["A0030076-8", "A0030057-1", "A0030057-2", "A0030057-3", "A0030057-4"], hits
+nodd = dd.variant(features="amount,xref,tier")
+assert [cid for cid, _ in nodd.search(q, 5)][:2] == ["A0030076-8", "A0030078-11"]
+assert "A0030078-11" in dd.covered(["A0030076-8"]) and "A0030078-11" not in nodd.covered(["A0030076-8"])
+ctx = dd.format_context([("A0030076-8", 0.9)])
+assert "【與機關委託資訊服務廠商評選及計費辦法第11條文字相同】" in ctx, ctx[:200]
+_, ex = dd.build_extras("議價", [("A0030078-12", 0.9)])
+assert "A0030076-9" not in [cid for cid, _ in ex]       # 同文的不會再被當補充條文帶進來
+
 print("rag_core tests passed")

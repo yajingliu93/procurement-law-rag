@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.5-20261206"
+APP_VERSION = "v2.6-20261206"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -210,7 +210,7 @@ LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "ques
               "prompt_version", "corpus_version", "corpus_sha", "app_version",
               "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time",
               "event", "ref_log_id", "rating", "feedback_comment",
-              "features", "added_ids", "added_reasons", "tier_note", "subqueries", "core_version"]
+              "features", "added_ids", "added_reasons", "tier_note", "subqueries", "core_version", "merged_ids"]
 
 
 def write_log(rec):
@@ -252,6 +252,15 @@ def ask(question):
         rec["sec_total"] = round(datetime.now().timestamp() - t0, 2)
     rec["log_status"] = write_log(rec)
     return rec
+
+
+@st.cache_resource
+def load_delegation_map():
+    try:
+        with open(os.path.join(BASE_DIR, "data", "delegation_map.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------- 用語小辭典
@@ -308,6 +317,13 @@ def show_feedback(rec):
 
 
 # ---------------------------------------------------------------- 顯示
+def show_twins(cid, cited):
+    tw = RAG.twins_of(cid)
+    if tw:
+        names = "、".join(("✓" if t in cited else "") + label_of(t) for t in tw)
+        st.caption(f"同文合併：{names} 的文字和這條完全相同，只佔一格")
+
+
 def show_answer(rec):
     if rec["error"]:
         st.error(f"❌ {rec['error']}")
@@ -329,6 +345,7 @@ def show_answer(rec):
             r = BY_ID[h["id"]]
             mark = "✓" if h["id"] in cited else "　"
             st.markdown(f"**{mark} {r['breadcrumb']}**　`相似度 {h['score']:.3f}`")
+            show_twins(h["id"], cited)
             st.text(r["text"])
         if extras:
             st.markdown("**另外帶入的條文**")
@@ -336,6 +353,7 @@ def show_answer(rec):
             r = BY_ID[e["id"]]
             mark = "✓" if e["id"] in cited else "　"
             st.markdown(f"**{mark} {r['breadcrumb']}**　`{e['why']}`")
+            show_twins(e["id"], cited)
             st.text(r["text"])
     if rec.get("tier_note"):
         with st.expander("🧮 金額級距（依工程會金額令，程式計算）"):
@@ -366,6 +384,11 @@ with st.sidebar:
     with st.expander("收錄的法規"):
         for law in RAG.laws:
             st.markdown(f"- {law['name']}（{law['amended'].replace('民國 ', '').replace(' ', '')}，{law['n']} 條）")
+        dmap = load_delegation_map()
+        if dmap:
+            st.caption(f"授權子法地圖：政府採購法有 {dmap['n_articles']} 條授權主管機關訂定規定，"
+                       f"對到 {dmap['n_sublaws']} 部子法或令，目前收了 {dmap['n_in_corpus']} 部。"
+                       "完整對照見 GitHub 的 data/delegation_map.md")
     st.subheader("試試這些問題")
     for ex in EXAMPLES:
         if st.button(ex, width="stretch"):

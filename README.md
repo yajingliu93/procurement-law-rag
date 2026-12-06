@@ -28,15 +28,16 @@
 | 金額級距 | `tier` | 開 | 從問題抓出金額與採購種類，用程式依金額令算出級距（小額、未達公告金額、公告金額以上、查核金額以上、巨額），並帶入對應條文；不讓模型心算 |
 | 交叉引用 | `xref` | 開 | 檢索到的條文若引用其他條文（例如子法引用「本法第 X 條」），一起帶入，最多 3 條 |
 | 拆題檢索 | `decompose` | 關 | 先讓模型把問題拆成最多 3 個小問題分別檢索，再合併；每題多一次模型呼叫 |
+| 同文合併 | `dedup` | 開 | 不同法規裡文字一字不差的條文（例如專業服務、資訊服務兩部評選辦法的議價條文），檢索時只佔一格，並標明另一部也有同樣規定；避免同一段話佔掉兩個名額，把需要的條文擠出前 5 名 |
 | 用語小辭典 | `glossary` | 關 | 回答出現「查核金額」「限制性招標」等詞時，附上白話解釋與條號（`data/glossary.json`，只顯示已確認的詞條） |
 
-在 Secrets 設 `FEATURES = "amount,xref,tier"` 可改開關；每筆紀錄的 `features` 欄記下當時開了哪些。另外帶入的條文最多 6 條。
+在 Secrets 設 `FEATURES = "amount,xref,tier,dedup"` 可改開關；每筆紀錄的 `features` 欄記下當時開了哪些。另外帶入的條文最多 6 條。
 
 回答若引用了沒被檢索到的條文，或提到語料裡根本沒有的條號，畫面會提醒，因為那可能是模型用了自己的知識或記錯。
 
 ## 語料
 
-v3，共 435 條：
+v4，共 480 條：
 
 | 法規 | 修正日期 | 收錄條數 |
 |---|---|---|
@@ -53,14 +54,23 @@ v3，共 435 條：
 | 機關委託資訊服務廠商評選及計費辦法 | 民國 114 年 5 月 23 日 | 23 |
 | 機關委託專業服務廠商評選及計費辦法 | 民國 114 年 5 月 23 日 | 20 |
 | 共同供應契約實施辦法 | 民國 108 年 11 月 22 日 | 15 |
+| 共同投標辦法 | 民國 96 年 5 月 22 日 | 17 |
+| 招標期限標準 | 民國 98 年 8 月 31 日 | 13 |
+| 採購人員倫理準則 | 民國 88 年 4 月 26 日 | 15 |
 | 工程會令：查核金額、公告金額及中央機關小額採購金額（112 年 1 月 1 日生效） | 民國 111 年 12 月 23 日 | 1 |
 
 - 以「條」為單位切塊；內容只有「（刪除）」的條文不收（採購法與細則 14 條、子法 2 條）
 - 來源：法務部全國法規資料庫（子法整編截止日民國 115 年 11 月 27 日；採購法與細則沿用 v1，整編截止日 115 年 8 月 21 日，之後未修正）；金額令取自行政院公報第 28 卷第 245 期
 - 每條記錄交叉引用：子法引用「本法第 X 條」會連到政府採購法那一條，引用其他子法也會連過去
 - 依著作權法第 9 條，法律與命令不得為著作權之標的；資料庫內容依政府資料開放授權條款第 1 版提供
-- 重建方式：`python3 scripts/build_corpus.py v3`，每一版收哪些法規寫在 `data/corpus_manifest.json`，報告見 `data/build_report_v3.md`
+- 重建方式：`python3 scripts/build_corpus.py v4`，每一版收哪些法規寫在 `data/corpus_manifest.json`，報告見 `data/build_report_v4.md`
 - v3 新增的三部先用雲端瀏覽器讀取頁面文字轉存，再用內建瀏覽器重新擷取官方頁面比對 SHA-1，三部都完全相符
+- v4 新增的三部取自 [mojLawSplitJSON](https://github.com/kong0107/mojLawSplitJSON) 鏡像（全國法規資料庫開放資料轉成的逐條 JSON，資料日 115 年 11 月 20 日），轉檔腳本 `scripts/import_mirror.py`。採用前先拿鏡像和既有 11 部已複核的子法逐條比對，220 條完全相同；三部仍待官方頁面 SHA-1 複核
+- 鏡像與 v1 的政府採購法有 6 條只差在冒號字形（`︰` 與 `：`），其餘相同
+
+### 授權子法地圖
+
+政府採購法有 33 條授權主管機關訂定規定（「由主管機關定之」等）。對照工程會主管的現行法規，共對到 42 部子法或令，目前收了 16 部；逐條對照與未收清單見 [`data/delegation_map.md`](data/delegation_map.md)，產生方式見 `scripts/build_delegation_map.py`。第 11 條、第 70 條在鏡像裡對不到子法，待人工查。
 
 ## 檢索測試
 
@@ -90,12 +100,15 @@ v3，共 435 條：
 | `rag_core.py` | 核心：檢索、補條文、金額級距、引用解析、提示詞。網站和 Colab 筆記本都讀這一份 |
 | `app.py` | Streamlit 介面：密碼、使用前確認、log、回饋；問答呼叫 `rag_core` |
 | `tests/test_rag_core.py` | 不需 API 的測試（金額解析、級距邊界、引用解析、補條文）：`python3 tests/test_rag_core.py` |
-| `data/corpus_v3.jsonl` | 目前使用的語料：435 條條文與欄位（章節、交叉引用等）；`rag_core.py` 的 `CORPUS_FILE` 指定用哪一版 |
-| `data/corpus_v2.jsonl` | 上一版語料（377 條），保留作比較 |
+| `data/corpus_v4.jsonl` | 目前使用的語料：480 條條文與欄位（章節、交叉引用等）；`rag_core.py` 的 `CORPUS_FILE` 指定用哪一版 |
+| `data/corpus_v3.jsonl` | 上一版語料（435 條），保留作比較 |
+| `data/corpus_v2.jsonl` | 更早的語料（377 條），保留作比較 |
 | `data/corpus_v1.jsonl` | 上一版語料（採購法＋細則 236 條），保留作比較 |
 | `data/raw/` | 子法與金額令原文，建構語料的輸入 |
 | `data/index_text-embedding-3-large_B.npz` | v1 的 236 條向量；其餘條文 app 啟動時自動補算 |
-| `scripts/build_corpus.py` | 從 v1 語料與 `data/raw/` 建出指定版本的語料，例如 `python3 scripts/build_corpus.py v3` |
+| `scripts/build_corpus.py` | 從 v1 語料與 `data/raw/` 建出指定版本的語料，例如 `python3 scripts/build_corpus.py v4` |
+| `scripts/import_mirror.py` | 把 mojLawSplitJSON 鏡像的法規 JSON 轉成 `data/raw/` 格式；`--check` 和既有檔逐條比對 |
+| `scripts/build_delegation_map.py` | 產生授權子法地圖 `data/delegation_map.md`／`.json` |
 | `data/corpus_manifest.json` | 每一版語料收哪些 `data/raw/` 檔案 |
 | `data/glossary.json` | 用語小辭典詞條（白話解釋＋依據條號） |
 | `apps_script/log_to_sheet.gs` | 把問答紀錄寫進 Google 試算表的 Apps Script |
