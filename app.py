@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.7-20261206"
+APP_VERSION = "v2.7.1-20261207"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -211,11 +211,18 @@ LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "ques
               "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time",
               "event", "ref_log_id", "rating", "feedback_comment",
               "features", "added_ids", "added_reasons", "tier_note", "subqueries", "core_version", "merged_ids"]
+# 回饋另記在試算表的 feedback 分頁（Apps Script 依 event 開頭是不是 feedback 分流），只送回饋用得到的欄位。
+# 版本欄記的是「產生那個回答的版本」（從原題帶過來），不是按回饋當下的網站版本。
+FEEDBACK_FIELDS = ["log_id", "timestamp", "event", "ref_log_id", "rating", "feedback_comment", "question",
+                   "user_label", "session_id", "source", "ack_time",
+                   "app_version", "core_version", "prompt_version", "corpus_version", "corpus_sha", "features"]
 
 
 def write_log(rec):
     """有設定 LOG_WEBHOOK_URL 就送到 Google 試算表；沒有就寫本機檔（平台重開機會消失）"""
-    row = {k: ("" if rec.get(k) is None else rec.get(k)) for k in LOG_FIELDS}
+    is_feedback = str(rec.get("event", "")).startswith("feedback")
+    fields = FEEDBACK_FIELDS if is_feedback else LOG_FIELDS
+    row = {k: ("" if rec.get(k) is None else rec.get(k)) for k in fields}
     url = secret("LOG_WEBHOOK_URL")
     if url:
         try:
@@ -225,10 +232,11 @@ def write_log(rec):
             return "failed"
     try:
         os.makedirs(LOCAL_LOG_DIR, exist_ok=True)
-        path = os.path.join(LOCAL_LOG_DIR, f"queries_{rec['timestamp'][:10].replace('-', '')}.csv")
+        prefix = "feedback" if is_feedback else "queries"
+        path = os.path.join(LOCAL_LOG_DIR, f"{prefix}_{rec['timestamp'][:10].replace('-', '')}.csv")
         is_new = not os.path.exists(path)
         with open(path, "a", newline="", encoding="utf-8-sig") as f:
-            w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
+            w = csv.DictWriter(f, fieldnames=fields)
             if is_new:
                 w.writeheader()
             w.writerow(row)
@@ -277,14 +285,18 @@ def glossary_hits(text):
     return [t for t in load_glossary() if t["term"] in (text or "")]
 
 
-# ---------------------------------------------------------------- 回饋（👍／👎，另記一筆 log，用 ref_log_id 對回原本那題）
-def feedback_log(rec, rating, comment=""):
-    return {"log_id": uuid.uuid4().hex[:12], "timestamp": datetime.now(TW).isoformat(timespec="seconds"),
-            "event": "feedback", "source": "streamlit", "session_id": st.session_state.session_id,
-            "user_label": st.session_state.get("user_label", ""), "question": rec["question"],
-            "ref_log_id": rec["log_id"], "rating": rating, "feedback_comment": comment,
-            "prompt_version": PROMPT_VERSION, "corpus_version": RAG.version, "app_version": APP_VERSION,
-            "ack_time": st.session_state.get("ack_time", "")}
+# ---------------------------------------------------------------- 回饋（👍／👎，記在 feedback 分頁，用 ref_log_id 對回原本那題）
+# event：按 👍／👎 記 feedback；寫補充另記 feedback_comment（rating 照抄，方便閱讀）。
+# 統計 👍／👎 只算 event=feedback，補充那列不重複計算。
+def feedback_log(rec, rating, comment="", event="feedback"):
+    out = {"log_id": uuid.uuid4().hex[:12], "timestamp": datetime.now(TW).isoformat(timespec="seconds"),
+           "event": event, "source": "streamlit", "session_id": st.session_state.session_id,
+           "user_label": st.session_state.get("user_label", ""), "question": rec["question"],
+           "ref_log_id": rec["log_id"], "rating": rating, "feedback_comment": comment,
+           "ack_time": st.session_state.get("ack_time", "")}
+    for k in ("app_version", "core_version", "prompt_version", "corpus_version", "corpus_sha", "features"):
+        out[k] = rec.get(k, "")
+    return out
 
 
 def send_rating(rec, rating):
@@ -298,7 +310,7 @@ def send_comment(rec):
     text = str(st.session_state.get(f"fbc_{rec['log_id']}", "")).strip()[:MAX_QUESTION_CHARS]
     if text and not rec.get("feedback_comment"):
         rec["feedback_comment"] = text
-        write_log(feedback_log(rec, rec.get("feedback"), text))
+        write_log(feedback_log(rec, rec.get("feedback"), text, event="feedback_comment"))
 
 
 def show_feedback(rec):

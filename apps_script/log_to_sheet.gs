@@ -1,5 +1,7 @@
 /**
  * 把採購法 RAG 的問答紀錄寫進 Google 試算表
+ * - 問答寫進 logs 分頁
+ * - 回饋（event 開頭是 feedback 的紀錄）寫進 feedback 分頁，第一筆回饋進來時自動建立
  *
  * 第一次設定：
  * 1. 新建一個 Google 試算表 → 擴充功能 → Apps Script
@@ -19,6 +21,7 @@
 
 const TOKEN = '換成你自己想的一串字';
 const SHEET_NAME = 'logs';
+const FEEDBACK_SHEET_NAME = 'feedback';
 
 function doPost(e) {
   let data;
@@ -35,8 +38,9 @@ function doPost(e) {
   lock.waitLock(10000);
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
     const record = data.record || {};
+    const name = String(record.event || '').indexOf('feedback') === 0 ? FEEDBACK_SHEET_NAME : SHEET_NAME;
+    const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
 
     let headers = [];
     if (sheet.getLastRow() > 0) {
