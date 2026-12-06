@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rag_core as core  # noqa: E402
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.4-20261206"
+APP_VERSION = "v2.4.1-20261206"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")

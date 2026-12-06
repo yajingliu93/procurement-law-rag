@@ -39,7 +39,7 @@ assert rag.label_of("PCC1110100798-1") == "工程會金額令"
 # 補條文：500 萬勞務要帶入金額令、第19條、第13條、細則第6條
 note, extras = rag.build_extras("委託研究案 500 萬元要怎麼招標？", [("A0030057-1", 0.5)])
 ids = [cid for cid, _ in extras]
-for need in ["PCC1110100798-1", "A0030057-19", "A0030057-13", "A0030058-6"]:
+for need in ["PCC1110100798-1", "A0030057-7", "A0030057-19", "A0030057-13", "A0030058-6"]:
     assert need in ids, (need, ids)
 assert "500 萬元的勞務採購：公告金額（150 萬元）以上、未達查核金額（勞務 1000 萬元）" in note
 assert len(extras) <= core.EXTRA_MAX

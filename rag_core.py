@@ -14,8 +14,8 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c1-20261206"
-PROMPT_VERSION = "p3"
+CORE_VERSION = "c2-20261206"
+PROMPT_VERSION = "p4"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
 DEFAULT_FEATURES = "amount,xref,tier"
 ALL_FEATURES = ("amount", "xref", "tier", "decompose", "glossary")
@@ -41,7 +41,7 @@ SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據�
 5. 條文寫「由主管機關定之」這類授權規定時照實轉述；被授權的內容剛好在參考條文裡，就引用那一條。
 6. 用台灣繁體中文，少用艱深法律用語；非用不可的術語，第一次出現時用一句話解釋。
 7. 參考條文裡標【補充】的，是系統依金額或條文引用關係另外帶入的，和檢索到的條文一樣可以引用。
-8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。"""
+8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；那是系統依工程會金額令算出來的，提到時寫「依工程會金額令」，不要說成使用者提供的。說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。"""
 
 DECOMPOSE_PROMPT = """把使用者關於政府採購法規的問題，拆成最多 3 個可以分別去查條文的小問題。
 例如「委託研究案 500 萬要怎麼招標、要不要監辦」可拆成：委託研究屬於哪一種採購／公告金額以上的勞務採購要用什麼招標方式／公告金額以上的採購誰要監辦。
@@ -287,6 +287,7 @@ class LawRAG:
                 extras.append(("A0030099-8", "巨額採購門檻"))
         if "tier" in self.features and amounts:
             types = guess_types(question)
+            extras.append(("A0030057-7", "採購種類的定義"))   # 級距說明要求依第7條確認種類，條文要一起給
             for amt in amounts:
                 for t in (types or list(AUDIT)):
                     desc, ids = tier_of(amt, t)
