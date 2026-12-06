@@ -82,6 +82,7 @@ v2，共 377 條：
 
 | 檔案 | 內容 |
 |---|---|
+| `CHANGELOG.md` | 改版紀錄：每版改了什麼、為什麼 |
 | `rag_core.py` | 核心：檢索、補條文、金額級距、引用解析、提示詞。網站和 Colab 筆記本都讀這一份 |
 | `app.py` | Streamlit 介面：密碼、使用前確認、log、回饋；問答呼叫 `rag_core` |
 | `tests/test_rag_core.py` | 不需 API 的測試（金額解析、級距邊界、引用解析、補條文）：`python3 tests/test_rag_core.py` |
