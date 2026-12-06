@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""語料 v2：在 v1（政府採購法＋施行細則，236 條）之上加入子法與工程會金額令
+"""建構語料：在 v1（政府採購法＋施行細則，236 條）之上加入子法與工程會金額令
 
-用法：python3 scripts/build_corpus_v2.py
+用法：python3 scripts/build_corpus.py v3      （版本對應的 raw 檔清單在 data/corpus_manifest.json）
 
 輸入
   data/corpus_v1.jsonl        v1 語料，本法與細則的條文與欄位原樣保留
-  data/raw/*.txt              新增法規原文（全國法規資料庫、行政院公報），格式：
+  data/raw/<代碼>.txt         新增法規原文（全國法規資料庫、行政院公報），格式：
                               "# 欄位=值" 中繼資料、"## 第 X 章 …" 章節、"@ 第 N 條" 條號、其後為條文各行
 輸出
-  data/corpus_v2.jsonl        有效條文
-  data/corpus_v2_excluded.jsonl  內容只有「（刪除）」的條文
-  data/build_report_v2.md     建構統計
+  data/corpus_<版本>.jsonl            有效條文
+  data/corpus_<版本>_excluded.jsonl   內容只有「（刪除）」的條文
+  data/build_report_<版本>.md         建構統計
 """
 import glob
 import hashlib
@@ -18,11 +18,12 @@ import json
 import os
 import re
 import statistics
+import sys
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = os.path.join(ROOT, "data")
-CORPUS_VERSION = "v2"
+CORPUS_VERSION = sys.argv[1] if len(sys.argv) > 1 else "v3"
 LICENSE = "政府資料開放授權條款第1版"
 
 PARENT = "A0030057"      # 政府採購法
@@ -103,7 +104,9 @@ def main():
     with open(os.path.join(DATA, "corpus_v1.jsonl"), encoding="utf-8") as f:
         v1 = [json.loads(line) for line in f if line.strip()]
 
-    raws = sorted(glob.glob(os.path.join(DATA, "raw", "*.txt")))
+    with open(os.path.join(DATA, "corpus_manifest.json"), encoding="utf-8") as f:
+        wanted = json.load(f)[CORPUS_VERSION]
+    raws = [os.path.join(DATA, "raw", f"{code}.txt") for code in sorted(wanted)]   # 照檔名排序，和 v2 當初的順序一致
     laws = {}
     for p in raws:
         meta, arts = parse_raw(p)
@@ -219,12 +222,12 @@ def main():
             for r in recs:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
-    dump(records, "corpus_v2.jsonl")
-    dump(excluded, "corpus_v2_excluded.jsonl")
+    dump(records, f"corpus_{CORPUS_VERSION}.jsonl")
+    dump(excluded, f"corpus_{CORPUS_VERSION}_excluded.jsonl")
 
     # ---- 報表
     tz = timezone(timedelta(hours=8))
-    lines = ["# 語料 v2 建構報告", "",
+    lines = [f"# 語料 {CORPUS_VERSION} 建構報告", "",
              f"建構時間：{datetime.now(tz).strftime('%Y-%m-%d %H:%M')}（UTC+8）", "",
              "## 收錄法規", "",
              "| 代碼 | 法規 | 修正日期 | 有效條數 | 剔除（刪除） |", "|---|---|---|---|---|"]
@@ -255,7 +258,7 @@ def main():
               "- 子法：法務部全國法規資料庫「所有條文」頁面，逐部比對頁面文字的 SHA-1 後存成 data/raw/*.txt",
               "- 金額令：行政院公報第 28 卷第 245 期",
               "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
-    with open(os.path.join(DATA, "build_report_v2.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(DATA, f"build_report_{CORPUS_VERSION}.md"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     print(f"active={len(records)} excluded={len(excluded)} dangling={dangling}")
 

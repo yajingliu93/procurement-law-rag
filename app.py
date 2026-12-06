@@ -30,10 +30,10 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.4.2-20261206"
+APP_VERSION = "v2.5-20261206"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CORPUS_PATH = os.path.join(BASE_DIR, "data", "corpus_v2.jsonl")
+CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
 GLOSSARY_PATH = os.path.join(BASE_DIR, "data", "glossary.json")
 # 已算好的向量（v1 的 236 條）。語料裡有、這個檔沒有的條文，app 啟動時用 OPENAI_API_KEY 補算
 INDEX_PATH = os.path.join(BASE_DIR, "data", "index_text-embedding-3-large_B.npz")
@@ -359,7 +359,7 @@ if "session_id" not in st.session_state:
 with st.sidebar:
     st.header("關於這個工具")
     st.markdown(
-        f"- 語料：政府採購法、施行細則、8 部子法、工程會金額令，共 {len(DATA['corpus'])} 條\n"
+        f"- 語料：政府採購法、施行細則、{len(RAG.laws) - 3} 部子法、工程會金額令，共 {len(DATA['corpus'])} 條\n"
         "- **不含**工程會函釋、契約範本、判決與個案\n"
         "- 回答只根據檢索到的條文，僅供參考，不是法律意見"
     )

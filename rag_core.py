@@ -14,9 +14,10 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c2-20261206"
-PROMPT_VERSION = "p4"
+CORE_VERSION = "c3-20261206"
+PROMPT_VERSION = "p5"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
+CORPUS_FILE = "data/corpus_v3.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
 DEFAULT_FEATURES = "amount,xref,tier"
 ALL_FEATURES = ("amount", "xref", "tier", "decompose", "glossary")
 EXTRA_MAX = 6        # 檢索以外另外帶入的條文上限
@@ -26,7 +27,7 @@ PARENT, RULES, NOTICE = "A0030057", "A0030058", "PCC1110100798"
 
 SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據使用者提供的參考條文回答。
 
-資料範圍：政府採購法、政府採購法施行細則、八部子法（中央機關未達公告金額採購招標辦法、投標廠商資格與特殊或巨額採購認定標準、機關委託研究發展作業辦法、押標金保證金暨其他擔保作業辦法、最有利標評選辦法、採購評選委員會組織準則、採購評選委員會審議規則、機關主會計及有關單位會同監辦採購辦法），以及工程會金額令（查核金額、公告金額、中央機關小額採購金額，民國112年1月1日生效）。
+資料範圍：{scope}
 
 回答格式：
 **結論**：一兩句話直接回答問題。
@@ -227,6 +228,10 @@ class LawRAG:
         self.re_more = re.compile(r"(?:\s*第\s*\S{1,4}?\s*[項款目])*\s*(?:、|，|,|及|與|和|或)\s*第\s*" + num
                                   + r"(?:\s*-\s*(\d+))?\s*條(?:之" + num + ")?")
         self.re_notice = re.compile(r"工程會金額令|金額令|查核金額、公告金額及中央機關小額採購金額")
+        subs = [law["name"] for law in self.laws if law["code"] not in (PARENT, RULES, NOTICE)]
+        self.scope = (f"政府採購法、政府採購法施行細則、{len(subs)} 部子法（{'、'.join(subs)}），"
+                      "以及工程會金額令（查核金額、公告金額、中央機關小額採購金額，民國112年1月1日生效）。")
+        self.system_prompt = SYSTEM_PROMPT.replace("{scope}", self.scope)
 
     def variant(self, **changes):
         """同一份語料和向量、換設定的副本，用來比較功能開關，例如 rag.variant(features="amount,tier")"""
@@ -390,7 +395,7 @@ class LawRAG:
             "sec_retrieval": round(t1 - t0, 2)})
         user_msg = f"參考條文：\n\n{self.format_context(hits, extras, tier_note)}\n\n問題：{question}"
         resp = call_llm(self.client, self.llm_model,
-                        [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user_msg}],
+                        [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": user_msg}],
                         self.reasoning_effort)
         t2 = time.time()
         answer = (resp.choices[0].message.content or "").strip()

@@ -8,7 +8,7 @@ sys.path.insert(0, ROOT)
 import numpy as np  # noqa: E402
 import rag_core as core  # noqa: E402
 
-corpus = [json.loads(l) for l in open(os.path.join(ROOT, "data", "corpus_v2.jsonl"), encoding="utf-8")]
+corpus = [json.loads(l) for l in open(os.path.join(ROOT, core.CORPUS_FILE), encoding="utf-8")]
 rag = core.LawRAG(corpus, np.eye(len(corpus), 8, dtype=np.float32) + 1e-3, client=None)
 
 # 金額解析
@@ -48,5 +48,9 @@ assert len(extras) <= core.EXTRA_MAX
 plain = rag.variant(features="")
 assert plain.build_extras("委託研究案 500 萬元", [("A0030057-1", 0.5)]) == ("", [])
 assert "tier" in rag.features
+
+# 資料範圍從語料產生，不會跟收錄的法規對不上
+assert "機關委託資訊服務廠商評選及計費辦法" in rag.system_prompt and "{scope}" not in rag.system_prompt
+assert f"{len(rag.laws) - 3} 部子法" in rag.system_prompt
 
 print("rag_core tests passed")
