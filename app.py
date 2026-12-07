@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.7.1-20261207"
+APP_VERSION = "v2.7.2-20261207"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -142,7 +142,7 @@ def require_ack():
     st.title("⚖️ 採購法 RAG")
     st.warning(
         "**使用前請先確認**\n\n"
-        "- 這個工具用公開的法規回答問題，但你輸入的問題會送到國外的 AI 服務（OpenAI），也會記進 log\n"
+        "- 這個工具用公開的法規回答問題，但你輸入的問題會送到國外的 AI 服務（OpenAI），也會記進 log；log 會用來改進工具，也可能在去識別化後作為研究分析資料\n"
         "- 請只問法規通則，**不要輸入**案名、廠商名稱、底價、預算細節、評選委員名單等個案資訊"
         "（政府採購法第34條、行政院生成式AI參考指引第四點）\n"
         "- 例如「我們這案 480 萬想直接找 A 公司」，請改成「400 到 500 萬的勞務案，什麼情況可以限制性招標？」\n"
@@ -408,7 +408,7 @@ with st.sidebar:
             st.session_state.pending = ex
     st.divider()
     st.caption(f"本次已問 {len(st.session_state.history)} / {MAX_QUESTIONS} 題")
-    st.caption("你的提問與回答會被記錄，用來改進這個工具。只問法規通則，不要輸入個案資訊、個資或機密。")
+    st.caption("你的提問與回答會被記錄，用來改進這個工具，也可能在去識別化後作為研究分析資料。只問法規通則，不要輸入個案資訊、個資或機密。")
     st.caption(f"{APP_VERSION}｜核心 {core.CORE_VERSION}｜語料 {RAG.version}（{RAG.sha}）｜{EMBED_MODEL}｜{LLM_MODEL}｜top-{TOP_K}")
     st.caption(f"向量：{DATA['n_reused']} 條沿用、{DATA['n_embedded']} 條啟動時建立")
     st.caption(f"功能：{', '.join(sorted(RAG.features))}｜提示詞 {PROMPT_VERSION}")
