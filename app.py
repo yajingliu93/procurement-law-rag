@@ -30,11 +30,12 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.7.2-20261207"
+APP_VERSION = "v2.7.3-20261207"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
 GLOSSARY_PATH = os.path.join(BASE_DIR, "data", "glossary.json")
+DMAP_PATH = os.path.join(BASE_DIR, "data", "delegation_map.json")
 # 已算好的向量（v1 的 236 條）。語料裡有、這個檔沒有的條文，app 啟動時用 OPENAI_API_KEY 補算
 INDEX_PATH = os.path.join(BASE_DIR, "data", "index_text-embedding-3-large_B.npz")
 EMBED_MODEL = core.EMBED_MODEL          # 必須和建索引時用的模型相同，不能單獨換
@@ -166,9 +167,20 @@ def get_client():
     return OpenAI(api_key=key, timeout=60, max_retries=1)
 
 
+def file_key(path):
+    """檔案大小＋修改時間，當成快取函式的參數。
+    st.cache_resource 只看函式本身和參數有沒有變，不看函式裡讀的全域變數或檔案內容。
+    12/6 起語料從 v2 換到 v5，讀語料的函式沒改，網站就一直沿用 v2（12/7 發現）。檔案一換，這串字跟著變，快取就會重讀"""
+    try:
+        s = os.stat(path)
+        return f"{s.st_size}-{s.st_mtime_ns}"
+    except OSError:
+        return "missing"
+
+
 @st.cache_resource(show_spinner="第一次啟動，幫新增的條文建向量（約十幾秒）...")
-def load_data(_client):
-    with open(CORPUS_PATH, encoding="utf-8") as f:
+def load_data(_client, corpus_path, corpus_key, index_key):
+    with open(corpus_path, encoding="utf-8") as f:
         corpus = [json.loads(line) for line in f if line.strip()]
     data = np.load(INDEX_PATH)
     cached = {str(i): v for i, v in zip(data["ids"], data["vecs"])}
@@ -191,7 +203,7 @@ if client is None:
     st.error("還沒設定 OPENAI_API_KEY，請到 Streamlit 的 Secrets 設定")
     st.stop()
 try:
-    DATA = load_data(client)
+    DATA = load_data(client, CORPUS_PATH, file_key(CORPUS_PATH), file_key(INDEX_PATH))
 except Exception as e:
     st.title("⚖️ 採購法 RAG")
     st.error(f"啟動時建立條文向量失敗，重新整理頁面會再試一次。\n\n{core.friendly_error(e)}")
@@ -263,9 +275,9 @@ def ask(question):
 
 
 @st.cache_resource
-def load_delegation_map():
+def load_delegation_map(key):
     try:
-        with open(os.path.join(BASE_DIR, "data", "delegation_map.json"), encoding="utf-8") as f:
+        with open(DMAP_PATH, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return None
@@ -273,7 +285,7 @@ def load_delegation_map():
 
 # ---------------------------------------------------------------- 用語小辭典
 @st.cache_resource
-def load_glossary():
+def load_glossary(key):
     try:
         with open(GLOSSARY_PATH, encoding="utf-8") as f:
             return [t for t in json.load(f)["terms"] if t.get("reviewed")]
@@ -282,7 +294,7 @@ def load_glossary():
 
 
 def glossary_hits(text):
-    return [t for t in load_glossary() if t["term"] in (text or "")]
+    return [t for t in load_glossary(file_key(GLOSSARY_PATH)) if t["term"] in (text or "")]
 
 
 # ---------------------------------------------------------------- 回饋（👍／👎，記在 feedback 分頁，用 ref_log_id 對回原本那題）
@@ -397,7 +409,7 @@ with st.sidebar:
     with st.expander("收錄的法規"):
         for law in RAG.laws:
             st.markdown(f"- {law['name']}（{law['amended'].replace('民國 ', '').replace(' ', '')}，{law['n']} {law['unit']}）")
-        dmap = load_delegation_map()
+        dmap = load_delegation_map(file_key(DMAP_PATH))
         if dmap:
             st.caption(f"授權子法地圖：政府採購法有 {dmap['n_articles']} 條授權主管機關訂定規定，"
                        f"對到 {dmap['n_sublaws']} 部子法或令，目前收了 {dmap['n_in_corpus']} 部。"
@@ -410,6 +422,9 @@ with st.sidebar:
     st.caption(f"本次已問 {len(st.session_state.history)} / {MAX_QUESTIONS} 題")
     st.caption("你的提問與回答會被記錄，用來改進這個工具，也可能在去識別化後作為研究分析資料。只問法規通則，不要輸入個案資訊、個資或機密。")
     st.caption(f"{APP_VERSION}｜核心 {core.CORE_VERSION}｜語料 {RAG.version}（{RAG.sha}）｜{EMBED_MODEL}｜{LLM_MODEL}｜top-{TOP_K}")
+    expected = os.path.basename(core.CORPUS_FILE).replace("corpus_", "").replace(".jsonl", "")
+    if RAG.version != expected:
+        st.warning(f"⚠️ 程式設定的語料是 {expected}，網站實際載入的是 {RAG.version}，請重新啟動網站")
     st.caption(f"向量：{DATA['n_reused']} 條沿用、{DATA['n_embedded']} 條啟動時建立")
     st.caption(f"功能：{', '.join(sorted(RAG.features))}｜提示詞 {PROMPT_VERSION}")
 
