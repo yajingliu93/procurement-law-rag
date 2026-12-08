@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.7.3-20261207"
+APP_VERSION = "v2.7.4-20261208"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -115,7 +115,8 @@ def require_password():
         st.session_state.user_label = ""
         return
     st.title("⚖️ 採購法 RAG")
-    entered = st.text_input("請輸入密碼", type="password")
+    entered = st.text_input("請輸入個人存取碼", type="password")
+    st.caption("每人一組，用來對應使用紀錄，請勿外借")
     if entered:
         matched = None
         for label, pw in table.items():
@@ -126,7 +127,7 @@ def require_password():
             st.session_state.auth_ok = True
             st.session_state.user_label = matched
             st.rerun()
-        st.error("密碼不對")
+        st.error("存取碼不對")
     st.stop()
 
 
