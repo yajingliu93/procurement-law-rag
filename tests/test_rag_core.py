@@ -84,4 +84,23 @@ assert rag.label_of("PCC0880525-45") == "採購契約要項第45點"
 assert rag.label_of("A0030057-22") == "政府採購法第22條"
 assert "行政規則採購契約要項（以「點」編號）" in rag.scope and "14 部子法" in rag.scope, rag.scope
 
+
+# 關鍵字補條文（12/8 部門試用的真實問題）
+def kw_ids(q):
+    return [cid for cid, _ in rag.build_extras(q, [("A0030057-1", 0.5)])[1]]
+assert kw_ids("公開招標一定要三家廠商參與第一投標嗎?")[:2] == ["A0030057-48", "A0030058-55"]
+assert "A0030057-48" in kw_ids("第一次開標流標了怎麼辦")
+assert "A0030057-7" in kw_ids("雲端服務是勞務採購還是財務採購")
+assert "A0030057-7" in kw_ids("軟體授權屬於哪一種採購？")
+for q in ["公開招標及限制限招標..差別在那裏?", "什麼樣的採購適用分批辦理?", "詢問有關減項交貨",
+          "那些採購性質..可以公開徵求或提供報價單就可以", "最有利標的評選項目可以包含哪些？"]:
+    assert not rag.keyword_extras(q), (q, rag.keyword_extras(q))
+# 有金額時，關鍵字帶入的條文排在前面，不會被級距條文擠掉
+ids = kw_ids("2000 萬財物公開招標，第一次未滿三家流標，第二次要注意什麼")
+assert ids[0] == "A0030057-48" and len(ids) <= core.EXTRA_MAX, ids
+assert "kw" not in rag.variant(features="amount,xref,tier,dedup").features
+
+# 找不到不等於沒有規定
+assert "這次找到的條文沒有提到這一點" in rag.system_prompt and "提供的條文沒有規定這一點" not in rag.system_prompt
+
 print("rag_core tests passed")

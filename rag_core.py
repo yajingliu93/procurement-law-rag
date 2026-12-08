@@ -14,16 +14,26 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c5-20261206"
-PROMPT_VERSION = "p6"
+CORE_VERSION = "c6-20261209"
+PROMPT_VERSION = "p7"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
 CORPUS_FILE = "data/corpus_v5.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
-DEFAULT_FEATURES = "amount,xref,tier,dedup"
-ALL_FEATURES = ("amount", "xref", "tier", "dedup", "decompose", "glossary")
+DEFAULT_FEATURES = "amount,xref,tier,dedup,kw"
+ALL_FEATURES = ("amount", "xref", "tier", "dedup", "kw", "decompose", "glossary")
 EXTRA_MAX = 6        # 檢索以外另外帶入的條文上限
 XREF_MAX = 3         # 其中順著引用關係帶入的上限
 
 PARENT, RULES, NOTICE = "A0030057", "A0030058", "PCC1110100798"
+
+# 關鍵字補條文（kw）：問題用到這些詞，就直接帶入對應條文，不靠檢索運氣
+# 來源是 12/8 部門試用的真實問題：
+#   「公開招標一定要三家廠商參與第一投標嗎？」沒找到第 48 條，回答成「沒有規定要三家」（答錯）
+#   「雲端服務是勞務採購還是財務採購」沒帶到第 7 條，答不出資訊服務屬於勞務
+KEYWORD_RULES = [
+    (re.compile(r"三家|流標"), ["A0030057-48", "A0030058-55"], "提到三家或流標"),
+    (re.compile(r"採購種類|哪一?[種類]採購|屬於哪一?[種類]|(勞務|財物|財務|工程)(採購)?\s*(還是|或是)"),
+     ["A0030057-7"], "問採購種類"),
+]
 
 SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據使用者提供的參考條文回答。
 
@@ -37,7 +47,7 @@ SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據�
 引用規則：
 1. 每個論點後面標出依據，寫成「（法規名稱第X條）」。政府採購法和施行細則寫「（政府採購法第22條）」「（施行細則第33條）」，其他子法寫全名，例如「（最有利標評選辦法第5條）」；工程會金額令寫「（工程會金額令）」。
 2. 條號用阿拉伯數字；「第70條之1」寫成「第70-1條」。一個括號只放一條，用到多條就分開寫。
-3. 參考條文沒有寫到的事，直接說「提供的條文沒有規定這一點」，不要用一般知識補。
+3. 參考條文沒有寫到的事，寫「這次找到的條文沒有提到這一點」，不要寫成「沒有規定」或「法規沒有規定」，因為可能只是沒找到；也不要用一般知識補。結論不能建立在「找不到」上：例如找到的條文沒提到投標家數，不能就回答「不需要三家」，要說這次找到的條文沒提到，建議查原文或換個問法再問。
 4. 工程會函釋、契約範本、法院判決與個案判斷都不在資料範圍；問題需要這些時，說明不在範圍，不要推測。
 5. 條文寫「由主管機關定之」這類授權規定時照實轉述；被授權的內容剛好在參考條文裡，就引用那一條。
 6. 用台灣繁體中文，少用艱深法律用語；非用不可的術語，第一次出現時用一句話解釋。
@@ -347,8 +357,13 @@ class LawRAG:
                     out.append((t, f"被{self.label_of(cid)}引用"))
         return out
 
+    def keyword_extras(self, question):
+        return [(cid, why) for pattern, ids, why in KEYWORD_RULES if pattern.search(question or "") for cid in ids]
+
     def build_extras(self, question, hits):
         tier_note, extras = self.amount_context(question)
+        if "kw" in self.features:
+            extras = self.keyword_extras(question) + extras     # 放最前面，不會被金額相關的條文擠掉
         if "xref" in self.features:
             extras += self.xref_extras(hits)[:20]
         taken, out, n_xref = self.covered([cid for cid, _ in hits]), [], 0

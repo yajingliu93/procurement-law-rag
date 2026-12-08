@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.7.4-20261208"
+APP_VERSION = "v2.8-20261209"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -78,6 +78,7 @@ MAX_QUESTIONS = int(secret("MAX_QUESTIONS_PER_SESSION", 30))
 # 功能開關，可在 Secrets 用 FEATURES = "amount,xref,tier" 覆寫（說明見 README 與 rag_core.py）
 #   amount：問題提到金額時帶入工程會金額令    xref：順著檢索到的條文的引用關係補條文
 #   tier：用程式算金額級距                   decompose：先拆題再檢索（多一次模型呼叫，預設關）
+#   kw：問題提到三家、流標、採購種類等關鍵字時，直接帶入對應條文
 #   glossary：回答下方附用語小辭典（只顯示已確認的詞條，預設關）
 FEATURES = core.parse_features(secret("FEATURES", core.DEFAULT_FEATURES))
 
