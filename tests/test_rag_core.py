@@ -82,7 +82,19 @@ ans5 = "依採購契約要項第45點，逾期違約金上限為契約價金總�
 assert rag.extract_citations(ans5) == ["PCC0880525-45", "PCC0880525-46", "PCC0880525-47"], rag.extract_citations(ans5)
 assert rag.label_of("PCC0880525-45") == "採購契約要項第45點"
 assert rag.label_of("A0030057-22") == "政府採購法第22條"
-assert "行政規則採購契約要項（以「點」編號）" in rag.scope and "14 部子法" in rag.scope, rag.scope
+assert "行政規則採購契約要項（以「點」編號）" in rag.scope and "17 部子法" in rag.scope, rag.scope
+
+# v6 新增三部子法：條數、章名、引用解析、交叉引用
+n6 = {}
+for r in corpus:
+    n6[r["law_code"]] = n6.get(r["law_code"], 0) + 1
+assert len(corpus) == 610 and (n6["A0030065"], n6["A0030066"], n6["A0030105"]) == (23, 7, 25), (len(corpus), n6)
+assert rag.by_id["A0030105-6"]["breadcrumb"] == "電子採購作業辦法 第二章 招標決標 第 6 條"
+assert rag.by_id["A0030105-24"]["chapter_title"] == "附則"
+assert rag.extract_citations("依中央機關未達公告金額採購監辦辦法第2條、電子採購作業辦法第十條") == \
+    ["A0030066-2", "A0030105-10"]
+assert rag.by_id["A0030066-6"]["refs_external"] == ["A0030083-4", "A0030083-7", "A0030083-8"]
+assert "A0030065-14" in rag.by_id["PCC0880525-75"]["refs_external"]     # 契約要項第75點原本指向語料外，現在連得到
 
 
 # 關鍵字補條文（12/8 部門試用的真實問題）

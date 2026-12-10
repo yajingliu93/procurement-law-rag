@@ -1,9 +1,9 @@
 {
- "corpus_version": "v5",
+ "corpus_version": "v6",
  "n_clauses": 39,
  "n_articles": 33,
  "n_sublaws": 42,
- "n_in_corpus": 17,
+ "n_in_corpus": 20,
  "articles_without_match": [
   "11",
   "70"
@@ -62,7 +62,7 @@
      "name": "中央機關未達公告金額採購監辦辦法",
      "code": "A0030066",
      "note": "",
-     "in_corpus": false
+     "in_corpus": true
     },
     {
      "name": "機關主會計及有關單位會同監辦採購辦法",
@@ -202,7 +202,7 @@
      "name": "政府採購公告及公報發行辦法",
      "code": "A0030065",
      "note": "",
-     "in_corpus": false
+     "in_corpus": true
     }
    ]
   },
@@ -413,7 +413,7 @@
      "name": "電子採購作業辦法",
      "code": "A0030105",
      "note": "",
-     "in_corpus": false
+     "in_corpus": true
     }
    ]
   },
