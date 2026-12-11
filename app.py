@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.9-20261210"
+APP_VERSION = "v2.9.1-20261211"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -85,6 +85,10 @@ FEATURES = core.parse_features(secret("FEATURES", core.DEFAULT_FEATURES))
 st.set_page_config(page_title="採購法 RAG", page_icon="⚖️")
 # 手機上輸入框底下有 Streamlit 平台的徽章（紅色皇冠），app 拿不掉，只能把輸入框往上推，避免誤按
 st.markdown("""<style>
+/* 左欄範例問題的按鈕文字靠左，跟左欄其他區塊一致（按鈕預設置中）；只套用在左欄 */
+[data-testid="stSidebar"] [data-testid="stButton"] button { justify-content: flex-start; text-align: left; }
+[data-testid="stSidebar"] [data-testid="stButton"] button > div { justify-content: flex-start; }
+[data-testid="stSidebar"] [data-testid="stButton"] button p { text-align: left; }
 @media (max-width: 768px) {
   [data-testid="stBottomBlockContainer"], [data-testid="stBottom"] > div { padding-bottom: 84px !important; }
 }
