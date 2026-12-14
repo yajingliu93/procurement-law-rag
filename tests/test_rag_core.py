@@ -104,13 +104,32 @@ assert kw_ids("公開招標一定要三家廠商參與第一投標嗎?")[:2] == 
 assert "A0030057-48" in kw_ids("第一次開標流標了怎麼辦")
 assert "A0030057-7" in kw_ids("雲端服務是勞務採購還是財務採購")
 assert "A0030057-7" in kw_ids("軟體授權屬於哪一種採購？")
-for q in ["公開招標及限制限招標..差別在那裏?", "什麼樣的採購適用分批辦理?", "詢問有關減項交貨",
-          "那些採購性質..可以公開徵求或提供報價單就可以", "最有利標的評選項目可以包含哪些？"]:
+for q in ["公開招標及限制限招標..差別在那裏?", "什麼樣的採購適用分批辦理?", "最有利標的評選項目可以包含哪些？",
+          "500 萬勞務採購可以限制性招標對吧", "既然不用公告，限制性招標的需求說明書可以提供給廠商嗎？",
+          "同一家廠商可以投兩個標嗎", "減價收受是什麼"]:
     assert not rag.keyword_extras(q), (q, rag.keyword_extras(q))
 # 有金額時，關鍵字帶入的條文排在前面，不會被級距條文擠掉
 ids = kw_ids("2000 萬財物公開招標，第一次未滿三家流標，第二次要注意什麼")
 assert ids[0] == "A0030057-48" and len(ids) <= core.EXTRA_MAX, ids
 assert "kw" not in rag.variant(features="amount,xref,tier,dedup").features
+
+# v2.10：投標家數的其他問法也帶第 48 條
+for q in ["公開招標要幾家廠商投標才能開標", "投標家數不足怎麼辦", "只有兩家投標可以開標嗎？"]:
+    assert kw_ids(q)[:2] == ["A0030057-48", "A0030058-55"], q
+# 報價、未達公告金額一律帶金額令；問報價單再帶採購法第 49 條、未達公告金額招標辦法第 2 條
+assert kw_ids("那些採購性質..可以公開徵求或提供報價單就可以")[:3] == \
+    ["PCC1110100798-1", "A0030057-49", "A0030067-2"]
+assert "PCC1110100798-1" in kw_ids("未達公告金額的採購可以用哪些方式招標？")
+assert [cid for cid, _ in rag.keyword_extras("廠商報價高於底價怎麼辦")] == ["PCC1110100798-1"]
+# 用語對照：減項 → 契約變更、減賬，帶入採購契約要項第 32、24、20 點，並給模型對照說明
+for q in ["詢問有關減項交貨", "採購設備,因部份項目無法履約,提出減項交貨的方式有什麼?", "採購設備部分項目要減少數量，價金怎麼算"]:
+    assert kw_ids(q)[:3] == ["PCC0880525-32", "PCC0880525-24", "PCC0880525-20"], q
+    assert "契約變更" in rag.term_note(q) and "減賬" in rag.term_note(q)
+assert rag.term_note("雲端服務是勞務採購還是財務採購") == ""
+assert rag.variant(features="amount,xref,tier,dedup").term_note("詢問有關減項交貨") == ""
+assert "【用語對照】" in rag.format_context([("A0030057-1", 0.5)], term_note="- 測試")
+assert "【用語對照】" not in rag.format_context([("A0030057-1", 0.5)])
+assert "10. 有【用語對照】時" in rag.system_prompt
 
 # 找不到不等於沒有規定
 assert "這次找到的條文沒有提到這一點" in rag.system_prompt and "提供的條文沒有規定這一點" not in rag.system_prompt

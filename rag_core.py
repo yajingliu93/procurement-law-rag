@@ -14,8 +14,8 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c6-20261209"
-PROMPT_VERSION = "p7"
+CORE_VERSION = "c7-20261214"
+PROMPT_VERSION = "p8"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
 CORPUS_FILE = "data/corpus_v6.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
 DEFAULT_FEATURES = "amount,xref,tier,dedup,kw"
@@ -29,10 +29,28 @@ PARENT, RULES, NOTICE = "A0030057", "A0030058", "PCC1110100798"
 # 來源是 12/8 部門試用的真實問題：
 #   「公開招標一定要三家廠商參與第一投標嗎？」沒找到第 48 條，回答成「沒有規定要三家」（答錯）
 #   「雲端服務是勞務採購還是財務採購」沒帶到第 7 條，答不出資訊服務屬於勞務
+#   「那些採購性質..可以公開徵求或提供報價單就可以」沒帶到金額令，回答說沒有公告金額的數值
 KEYWORD_RULES = [
-    (re.compile(r"三家|流標"), ["A0030057-48", "A0030058-55"], "提到三家或流標"),
+    # 「幾家」「家數」「兩家」這類問法也算；「同一家」「每家」「第一家」不算
+    (re.compile(r"三家|幾家|家數|流標|(?<![同每第])[一二兩三四五1-9１-９]\s*家(?!具)"),
+     ["A0030057-48", "A0030058-55"], "提到投標家數或流標"),
     (re.compile(r"採購種類|哪一?[種類]採購|屬於哪一?[種類]|(勞務|財物|財務|工程)(採購)?\s*(還是|或是)"),
      ["A0030057-7"], "問採購種類"),
+    # 報價、未達公告金額都要知道公告金額是多少，一律帶金額令（amount 功能只認「金額」這類詞）
+    (re.compile(r"報價|未達公告金額"), [f"{NOTICE}-1"], "提到報價或未達公告金額"),
+    # 問「拿報價單就能採購」的，再帶公開取得報價的規定：採購法第 49 條、未達公告金額招標辦法第 2 條
+    (re.compile(r"報價單|書面報價|企劃書|公開徵求|公開取得|未達公告金額"),
+     ["A0030057-49", "A0030067-2"], "提到公開取得報價或未達公告金額"),
+]
+
+# 用語對照（也屬於 kw）：同事用實務說法問，條文用的是另一個詞，檢索和回答都會對不上
+#   「減項交貨」同一位同事換了三種問法，系統每次都回「條文沒有減項交貨這個用語」
+#   每組：（觸發的詞, 帶入的條文, 帶入原因, 給模型的對照說明）
+TERM_RULES = [
+    (re.compile(r"減項|減帳|減賬|減少(交貨|供應|履約)?(項目|數量)"),
+     ["PCC0880525-32", "PCC0880525-24", "PCC0880525-20"], "「減項」的條文用語：契約變更、減賬",
+     "使用者說的「減項」「減項交貨」「減帳」是實務用語；條文裡對應的寫法是「契約變更」「增減履約項目或數量」"
+     "「加減賬結算」（條文寫「減賬」，一般也寫作「減帳」）。"),
 ]
 
 SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據使用者提供的參考條文回答。
@@ -53,7 +71,8 @@ SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據�
 6. 用台灣繁體中文，少用艱深法律用語；非用不可的術語，第一次出現時用一句話解釋。
 7. 參考條文裡標【補充】的，是系統依金額或條文引用關係另外帶入的，和檢索到的條文一樣可以引用。
 8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；那是系統依工程會金額令算出來的，提到時寫「依工程會金額令」，不要說成使用者提供的。說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。
-9. 條文標【與某某第X條文字相同】時，代表另一部法規有一字不差的條文。引用時選和問題情境相符的那部（例如問資訊服務就引資訊服務廠商評選及計費辦法）；情境不明時兩部都列。"""
+9. 條文標【與某某第X條文字相同】時，代表另一部法規有一字不差的條文。引用時選和問題情境相符的那部（例如問資訊服務就引資訊服務廠商評選及計費辦法）；情境不明時兩部都列。
+10. 有【用語對照】時，代表使用者用的是實務說法，條文用的是另一個詞。回答時先用一句話說明「實務上說的○○，條文裡的寫法是△△」，再依條文回答；不要以「條文沒有○○這個用語」當結論。"""
 
 DECOMPOSE_PROMPT = """把使用者關於政府採購法規的問題，拆成最多 3 個可以分別去查條文的小問題。
 例如「委託研究案 500 萬要怎麼招標、要不要監辦」可拆成：委託研究屬於哪一種採購／公告金額以上的勞務採購要用什麼招標方式／公告金額以上的採購誰要監辦。
@@ -358,7 +377,15 @@ class LawRAG:
         return out
 
     def keyword_extras(self, question):
-        return [(cid, why) for pattern, ids, why in KEYWORD_RULES if pattern.search(question or "") for cid in ids]
+        q = question or ""
+        out = [(cid, why) for pattern, ids, why in KEYWORD_RULES if pattern.search(q) for cid in ids]
+        return out + [(cid, why) for pattern, ids, why, _ in TERM_RULES if pattern.search(q) for cid in ids]
+
+    def term_note(self, question):
+        """用語對照的說明（kw 開啟、問題用到實務說法時才有），放進參考條文最後"""
+        if "kw" not in self.features:
+            return ""
+        return "\n".join(f"- {note}" for pattern, _, _, note in TERM_RULES if pattern.search(question or ""))
 
     def build_extras(self, question, hits):
         tier_note, extras = self.amount_context(question)
@@ -384,7 +411,7 @@ class LawRAG:
         tw = self.twins_of(cid)
         return f"【與{'、'.join(self.label_of(t) for t in tw)}文字相同】" if tw else ""
 
-    def format_context(self, hits, extras=(), tier_note=""):
+    def format_context(self, hits, extras=(), tier_note="", term_note=""):
         b = self.by_id
         parts = [f"[{i}] {b[cid]['breadcrumb']}（{cid}）{self.same_text_note(cid)}\n{b[cid]['text']}"
                  for i, (cid, _) in enumerate(hits, 1)]
@@ -393,6 +420,8 @@ class LawRAG:
         text = "\n\n".join(parts)
         if tier_note:
             text += "\n\n【程式計算的金額級距】\n" + tier_note
+        if term_note:
+            text += "\n\n【用語對照】\n" + term_note
         return text
 
     # ---- 引用
@@ -433,6 +462,7 @@ class LawRAG:
         t0 = time.time()
         hits, subs, dec_usage = self.retrieve(question)
         tier_note, extras = self.build_extras(question, hits)
+        term_note = self.term_note(question)
         t1 = time.time()
         ids = self.covered([cid for cid, _ in hits] + [cid for cid, _ in extras])
         merged = [[cid] + self.twins_of(cid) for cid, _ in list(hits) + list(extras) if self.twins_of(cid)]
@@ -443,13 +473,14 @@ class LawRAG:
             "added_ids": " ".join(cid for cid, _ in extras),
             "added_reasons": "；".join(f"{cid}:{why}" for cid, why in extras),
             "tier_note": tier_note,
+            "term_note": term_note,
             "subqueries": " ／ ".join(subs),
             "retrieved": [{"rank": i, "id": cid, "score": round(s, 4)} for i, (cid, s) in enumerate(hits, 1)],
             "retrieved_ids": " ".join(cid for cid, _ in hits),
             "retrieved_scores": " ".join(f"{s:.4f}" for _, s in hits),
             "top1_score": round(hits[0][1], 4),
             "sec_retrieval": round(t1 - t0, 2)})
-        user_msg = f"參考條文：\n\n{self.format_context(hits, extras, tier_note)}\n\n問題：{question}"
+        user_msg = f"參考條文：\n\n{self.format_context(hits, extras, tier_note, term_note)}\n\n問題：{question}"
         resp = call_llm(self.client, self.llm_model,
                         [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": user_msg}],
                         self.reasoning_effort)
