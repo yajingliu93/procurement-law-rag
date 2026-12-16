@@ -114,10 +114,10 @@ assert kw_ids("公開招標一定要三家廠商參與第一投標嗎?")[:2] == 
 assert "A0030057-48" in kw_ids("第一次開標流標了怎麼辦")
 assert "A0030057-7" in kw_ids("雲端服務是勞務採購還是財務採購")
 assert "A0030057-7" in kw_ids("軟體授權屬於哪一種採購？")
-for q in ["公開招標及限制限招標..差別在那裏?", "什麼樣的採購適用分批辦理?", "最有利標的評選項目可以包含哪些？",
-          "500 萬勞務採購可以限制性招標對吧", "既然不用公告，限制性招標的需求說明書可以提供給廠商嗎？",
+for q in ["什麼樣的採購適用分批辦理?", "最有利標的評選項目可以包含哪些？",
           "同一家廠商可以投兩個標嗎", "減價收受是什麼"]:
     assert not rag.keyword_extras(q), (q, rag.keyword_extras(q))
+# 限制性招標的三題（12/8、12/11 真實問題）在 v2.13 起改為會觸發「限制性招標」規則，見檔尾
 # 有金額時，關鍵字帶入的條文排在前面，不會被級距條文擠掉
 ids = kw_ids("2000 萬財物公開招標，第一次未滿三家流標，第二次要注意什麼")
 assert ids[0] == "A0030057-48" and len(ids) <= core.EXTRA_MAX, ids
@@ -163,5 +163,21 @@ assert core.parse_amounts(core.normalize_query("增減超過 5%")) == []
 import re  # noqa: E402
 for t in {m for r in corpus for m in re.findall(r"百分之([零一二三四五六七八九十百]+)", r["text"])}:
     assert core.normalize_query(f"{core.cn_number(t)}%") == f"百分之{t}", t
+
+# v2.13（c9）：「陸資」對到大陸地區廠商與國安採購辦法
+for q in ["可以限制陸資廠商或大陸地區產品參與投標嗎？", "中資公司可以投標嗎", "涉及國安的採購能不能限制廠商", "大陸製的設備可以買嗎"]:
+    got = [cid for cid, _ in rag.keyword_extras(q)]
+    assert {"A0030072-7-1", "A0030314-2", "A0030057-17"} <= set(got), (q, got)
+    assert "大陸地區廠商" in rag.term_note(q), q
+for q in ["勞務採購的查核金額和公告金額各是多少？", "外國公司可以投標嗎", "國內廠商資格怎麼訂"]:
+    assert "A0030314-2" not in [cid for cid, _ in rag.keyword_extras(q)], q
+
+# v2.13：限制性招標、不經公告程序
+for q in ["限制性招標的所有應該知道、注意事項，金額、執行方式等等", "不經公告程序廠商如何知道此項招標資訊", "公開招標及限制限招標..差別在那裏?",
+          "500 萬勞務採購可以限制性招標對吧", "既然不用公告，限制性招標的需求說明書可以提供給廠商嗎？", "500 萬勞務採購可以限招嗎"]:
+    got = [cid for cid, _ in rag.keyword_extras(q)]
+    assert {"A0030057-18", "A0030058-23-1", "A0030067-2"} <= set(got), (q, got)
+for q in ["可以限制陸資廠商或大陸地區產品參與投標嗎？"]:
+    assert "A0030058-23-1" not in [cid for cid, _ in rag.keyword_extras(q)], q
 
 print("rag_core tests passed")
