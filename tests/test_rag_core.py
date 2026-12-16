@@ -134,4 +134,24 @@ assert "10. 有【用語對照】時" in rag.system_prompt
 # 找不到不等於沒有規定
 assert "這次找到的條文沒有提到這一點" in rag.system_prompt and "提供的條文沒有規定這一點" not in rag.system_prompt
 
+# v2.11（p9）：參考條文不是使用者提供的；例外和但書要寫進結論
+assert "只能根據使用者提供的參考條文" not in rag.system_prompt
+assert "使用者看不到" in rag.system_prompt and "不要寫「你提供的條文」" in rag.system_prompt
+assert "11. 條文有「除……外」" in rag.system_prompt
+
+# v2.11（c8）：百分比換成條文寫法，只用在找條文
+assert core.normalize_query("勞務採購數量增減超過 5%，可以調整價金嗎？") == "勞務採購數量增減超過 百分之五，可以調整價金嗎？"
+assert core.normalize_query("逾10％") == "逾百分之十"
+assert core.normalize_query("16%、25%、50%、100%、105%") == "百分之十六、百分之二十五、百分之五十、百分之一百、百分之一百零五"
+assert core.normalize_query("2.5%") == "百分之二點五"
+assert core.normalize_query("超過底價 4% 未逾 8%") == "超過底價 百分之四 未逾 百分之八"
+for q in ["勞務採購的查核金額和公告金額各是多少？", "500 萬勞務採購可以限制性招標對吧", "第 22 條第 1 項第 7 款", ""]:
+    assert core.normalize_query(q) == q, q
+# 換完不會被當成金額
+assert core.parse_amounts(core.normalize_query("增減超過 5%")) == []
+# 語料裡的百分比寫法都對得上：抽出每個「百分之○○」，轉回數字再轉回去要一樣
+import re  # noqa: E402
+for t in {m for r in corpus for m in re.findall(r"百分之([零一二三四五六七八九十百]+)", r["text"])}:
+    assert core.normalize_query(f"{core.cn_number(t)}%") == f"百分之{t}", t
+
 print("rag_core tests passed")

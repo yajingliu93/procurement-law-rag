@@ -14,8 +14,8 @@ import time
 
 import numpy as np
 
-CORE_VERSION = "c7-20261214"
-PROMPT_VERSION = "p8"
+CORE_VERSION = "c8-20261216"
+PROMPT_VERSION = "p9"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
 CORPUS_FILE = "data/corpus_v6.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
 DEFAULT_FEATURES = "amount,xref,tier,dedup,kw"
@@ -53,7 +53,7 @@ TERM_RULES = [
      "「加減賬結算」（條文寫「減賬」，一般也寫作「減帳」）。"),
 ]
 
-SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據使用者提供的參考條文回答。
+SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據系統找到的參考條文回答。參考條文是系統檢索帶入的，使用者看不到，也不是使用者提供的；提到時寫「這次找到的條文」，不要寫「你提供的條文」。
 
 資料範圍：{scope}
 
@@ -72,7 +72,8 @@ SYSTEM_PROMPT = """你是協助查詢政府採購法規的助理，只能根據�
 7. 參考條文裡標【補充】的，是系統依金額或條文引用關係另外帶入的，和檢索到的條文一樣可以引用。
 8. 有【程式計算的金額級距】時，級距直接採用，不要自己重算；那是系統依工程會金額令算出來的，提到時寫「依工程會金額令」，不要說成使用者提供的。說明時仍要引用工程會金額令和相關條文。採購種類如果是程式從字面猜的，請依政府採購法第7條確認，判斷不了就說需要確認。
 9. 條文標【與某某第X條文字相同】時，代表另一部法規有一字不差的條文。引用時選和問題情境相符的那部（例如問資訊服務就引資訊服務廠商評選及計費辦法）；情境不明時兩部都列。
-10. 有【用語對照】時，代表使用者用的是實務說法，條文用的是另一個詞。回答時先用一句話說明「實務上說的○○，條文裡的寫法是△△」，再依條文回答；不要以「條文沒有○○這個用語」當結論。"""
+10. 有【用語對照】時，代表使用者用的是實務說法，條文用的是另一個詞。回答時先用一句話說明「實務上說的○○，條文裡的寫法是△△」，再依條文回答；不要以「條文沒有○○這個用語」當結論。
+11. 條文有「除……外」「但……不在此限」「另有規定者，從其規定」這類例外或但書時，結論要把例外一起寫出來，不能只寫原則。例如條文寫「除其他法令另有規定者外，不應予以限制」，結論不能只寫「不能限制」，要寫「原則上不能限制，但其他法令另有規定的除外」。同一條有好幾項時，每一項都要看過，和問題有關的項都要提到。"""
 
 DECOMPOSE_PROMPT = """把使用者關於政府採購法規的問題，拆成最多 3 個可以分別去查條文的小問題。
 例如「委託研究案 500 萬要怎麼招標、要不要監辦」可拆成：委託研究屬於哪一種採購／公告金額以上的勞務採購要用什麼招標方式／公告金額以上的採購誰要監辦。
@@ -159,6 +160,48 @@ def cn_number(s):
             total += (n or 1) * {"十": 10, "百": 100, "千": 1000}[ch]
             n = 0
     return total + n
+
+
+# ---------------------------------------------------------------- 查詢正規化（只用在找條文，回答時模型看到的仍是原題）
+# 語料裡的百分比一律寫成「百分之五」，沒有任何「%」符號；問題寫「5%」時，向量和關鍵字都對不上
+# 來源：課程 EDM 改寫的題庫（勞務採購數量增減超過 5%，條文寫「逾百分之五」）
+RE_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
+CN_DIGITS = "零一二三四五六七八九"
+
+
+def int_to_cn(n):
+    """0～999 的整數轉成條文寫法：16 → 十六、25 → 二十五、100 → 一百、105 → 一百零五"""
+    if n < 10:
+        return CN_DIGITS[n]
+    if n < 20:
+        return "十" + (CN_DIGITS[n % 10] if n % 10 else "")
+    if n < 100:
+        return CN_DIGITS[n // 10] + "十" + (CN_DIGITS[n % 10] if n % 10 else "")
+    if n < 1000:
+        rest = n % 100
+        head = CN_DIGITS[n // 100] + "百"
+        if rest == 0:
+            return head
+        if rest < 10:
+            return head + "零" + CN_DIGITS[rest]
+        return head + (CN_DIGITS[rest // 10] + "十" + (CN_DIGITS[rest % 10] if rest % 10 else ""))
+    return str(n)
+
+
+def percent_to_cn(m):
+    num = m.group(1)
+    whole, _, frac = num.partition(".")
+    if int(whole) >= 1000:
+        return m.group(0)
+    text = int_to_cn(int(whole))
+    if frac:
+        text += "點" + "".join(CN_DIGITS[int(d)] for d in frac)
+    return "百分之" + text
+
+
+def normalize_query(text):
+    """「5%」「2.5％」換成「百分之五」「百分之二點五」，和條文寫法一致；其他字不動"""
+    return RE_PERCENT.sub(percent_to_cn, text or "")
 
 
 # ---------------------------------------------------------------- 金額與級距（固定規則，不靠模型心算）
@@ -460,9 +503,10 @@ class LawRAG:
         """回答一題，結果寫進 out（dict）並回傳。中途出錯會先把已完成的部分寫進 out 再往外丟例外"""
         out = {} if out is None else out
         t0 = time.time()
-        hits, subs, dec_usage = self.retrieve(question)
-        tier_note, extras = self.build_extras(question, hits)
-        term_note = self.term_note(question)
+        query = normalize_query(question)        # 找條文用；回答時模型看到的仍是原題
+        hits, subs, dec_usage = self.retrieve(query)
+        tier_note, extras = self.build_extras(query, hits)
+        term_note = self.term_note(query)
         t1 = time.time()
         ids = self.covered([cid for cid, _ in hits] + [cid for cid, _ in extras])
         merged = [[cid] + self.twins_of(cid) for cid, _ in list(hits) + list(extras) if self.twins_of(cid)]
@@ -474,13 +518,15 @@ class LawRAG:
             "added_reasons": "；".join(f"{cid}:{why}" for cid, why in extras),
             "tier_note": tier_note,
             "term_note": term_note,
+            "query_norm": query if query != question else "",
             "subqueries": " ／ ".join(subs),
             "retrieved": [{"rank": i, "id": cid, "score": round(s, 4)} for i, (cid, s) in enumerate(hits, 1)],
             "retrieved_ids": " ".join(cid for cid, _ in hits),
             "retrieved_scores": " ".join(f"{s:.4f}" for _, s in hits),
             "top1_score": round(hits[0][1], 4),
             "sec_retrieval": round(t1 - t0, 2)})
-        user_msg = f"參考條文：\n\n{self.format_context(hits, extras, tier_note, term_note)}\n\n問題：{question}"
+        user_msg = (f"系統找到的參考條文（使用者看不到這一段）：\n\n"
+                    f"{self.format_context(hits, extras, tier_note, term_note)}\n\n使用者的問題：{question}")
         resp = call_llm(self.client, self.llm_model,
                         [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": user_msg}],
                         self.reasoning_effort)

@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.10-20261214"
+APP_VERSION = "v2.11-20261216"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -228,7 +228,8 @@ LOG_FIELDS = ["log_id", "timestamp", "source", "session_id", "user_label", "ques
               "prompt_version", "corpus_version", "corpus_sha", "app_version",
               "sec_retrieval", "sec_llm", "sec_total", "tokens_in", "tokens_out", "error", "ack_time",
               "event", "ref_log_id", "rating", "feedback_comment",
-              "features", "added_ids", "added_reasons", "tier_note", "subqueries", "core_version", "merged_ids"]
+              "features", "added_ids", "added_reasons", "tier_note", "subqueries", "core_version", "merged_ids",
+              "query_norm"]
 # 回饋另記在試算表的 feedback 分頁（Apps Script 依 event 開頭是不是 feedback 分流），只送回饋用得到的欄位。
 # 版本欄記的是「產生那個回答的版本」（從原題帶過來），不是按回饋當下的網站版本。
 FEEDBACK_FIELDS = ["log_id", "timestamp", "event", "ref_log_id", "rating", "feedback_comment", "question",
