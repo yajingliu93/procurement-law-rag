@@ -17,7 +17,7 @@ import numpy as np
 CORE_VERSION = "c8-20261216"
 PROMPT_VERSION = "p9"
 EMBED_MODEL = "text-embedding-3-large"   # 必須和建索引時用的模型相同
-CORPUS_FILE = "data/corpus_v6.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
+CORPUS_FILE = "data/corpus_v7.jsonl"     # 網站和 Colab 都從這裡知道目前用哪一版語料
 DEFAULT_FEATURES = "amount,xref,tier,dedup,kw"
 ALL_FEATURES = ("amount", "xref", "tier", "dedup", "kw", "decompose", "glossary")
 EXTRA_MAX = 6        # 檢索以外另外帶入的條文上限

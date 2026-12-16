@@ -44,6 +44,10 @@ RE_PAREN_TAIL = re.compile(r"（[^（）]{0,12}）$")
 RE_OTHER_LEAD = re.compile(r"^(?:.*(?:依據|依照|依|符合|違反|或有|或|及|與|、|，|；|。))?(.+)$")
 RE_CONTINUE = re.compile(r"^[第一二三四五六七八九十百零項款目、及或與至]*$")
 
+# 條文裡沒寫法規名稱的「第 X 條」，預設指本法規自己；少數條文的前文已說明指的是別部法規，在這裡逐條登記
+# 外國廠商參與非條約協定採購處理辦法第 6 條：「不適用本法下列規定：一、第二十一條……」，各款指政府採購法
+BARE_REF_TARGET = {"A0030072-6": "A0030057"}
+
 
 def cn2int(s):
     total, number = 0, 0
@@ -166,7 +170,7 @@ def main():
                             continue
                         target = last_code[1]
                     else:
-                        target = code
+                        target = BARE_REF_TARGET.get(aid, code)
                 tid = f"{target}-{no}"
                 (refs_int if target == code else refs_ext).append(tid)
                 last_code, last_end = ("law", target), m.end()
@@ -264,7 +268,9 @@ def main():
               "轉檔前先拿鏡像和既有 11 部已複核子法逐條比對，220 條完全相同；之後再以內建瀏覽器擷取官方頁面逐條比對 SHA-1，45 條完全相符",
               "- v5 新增採購契約要項（行政規則，以「點」編號）：工程會網站所附 ODT 檔，解析段落後轉檔，全文 SHA-1 與瀏覽器端計算結果相符",
               "- v6 新增的三部（A0030065、A0030066、A0030105）取自 mojLawSplitJSON 鏡像（資料日 115 年 11 月 20 日）；"
-              "已對照官方頁面確認修正日期、條數與章名，逐字 SHA-1 待官方頁面複核",
+              "已對照官方頁面確認修正日期、條數與章名；2026-12-16 以內建瀏覽器擷取官方頁面逐條比對 SHA-1，55 條完全相符",
+              "- v7 新增的兩部（A0030314 涉及國家安全採購之廠商資格限制、A0030072 外國廠商參與非條約協定採購）"
+              "取自 mojLawSplitJSON 鏡像；2026-12-16 以內建瀏覽器擷取官方頁面逐條比對 SHA-1，15 條完全相符（官方整編截止日 115 年 12 月 04 日）",
               "- 金額令：行政院公報第 28 卷第 245 期",
               "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
     with open(os.path.join(DATA, f"build_report_{CORPUS_VERSION}.md"), "w", encoding="utf-8") as f:

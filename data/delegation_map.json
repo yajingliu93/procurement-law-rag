@@ -1,9 +1,9 @@
 {
- "corpus_version": "v6",
+ "corpus_version": "v7",
  "n_clauses": 39,
  "n_articles": 33,
  "n_sublaws": 42,
- "n_in_corpus": 20,
+ "n_in_corpus": 22,
  "articles_without_match": [
   "11",
   "70"
@@ -83,13 +83,13 @@
      "name": "外國廠商參與非條約協定採購處理辦法",
      "code": "A0030072",
      "note": "",
-     "in_corpus": false
+     "in_corpus": true
     },
     {
      "name": "機關辦理涉及國家安全採購之廠商資格限制條件及審查作業辦法",
      "code": "A0030314",
      "note": "",
-     "in_corpus": false
+     "in_corpus": true
     }
    ]
   },
