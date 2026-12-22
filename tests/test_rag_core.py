@@ -51,7 +51,7 @@ assert "tier" in rag.features
 
 # 資料範圍從語料產生，不會跟收錄的法規對不上
 assert "機關委託資訊服務廠商評選及計費辦法" in rag.system_prompt and "{scope}" not in rag.system_prompt
-assert f"{len(rag.laws) - 4} 部子法" in rag.system_prompt
+assert f"{len(rag.laws) - 5} 部子法" in rag.system_prompt      # 扣掉本法、細則、金額令、契約要項、資通安全管理法
 
 # v4 新收的三部可以被引用解析
 ans4 = "（招標期限標準第2條）（共同投標辦法第4條）（採購人員倫理準則第7條）（招標期限標準第4-1條）"
@@ -88,7 +88,7 @@ assert "行政規則採購契約要項（以「點」編號）" in rag.scope and
 n6 = {}
 for r in corpus:
     n6[r["law_code"]] = n6.get(r["law_code"], 0) + 1
-assert len(corpus) == 625 and (n6["A0030065"], n6["A0030066"], n6["A0030105"]) == (23, 7, 25), (len(corpus), n6)
+assert len(corpus) == 627 and (n6["A0030065"], n6["A0030066"], n6["A0030105"]) == (23, 7, 25), (len(corpus), n6)
 assert rag.by_id["A0030105-6"]["breadcrumb"] == "電子採購作業辦法 第二章 招標決標 第 6 條"
 assert rag.by_id["A0030105-24"]["chapter_title"] == "附則"
 assert rag.extract_citations("依中央機關未達公告金額採購監辦辦法第2條、電子採購作業辦法第十條") == \
@@ -104,7 +104,7 @@ assert rag.by_id["A0030072-6"]["refs_external"] == ["A0030057-21", "A0030057-37"
 assert rag.by_id["A0030072-6"]["refs_internal"] == []
 assert {"A0030314-1", "A0030072-1", "A0030072-7"} <= set(rag.by_id["A0030057-17"]["referenced_by"])
 assert rag.extract_citations("依機關辦理涉及國家安全採購之廠商資格限制條件及審查作業辦法第2條") == ["A0030314-2"]
-assert all(r["corpus_version"] == "v7" for r in corpus if r["law_code"] in ("A0030314", "A0030072"))
+assert all(r["corpus_version"] == "v8" for r in corpus)
 
 
 # 關鍵字補條文（12/8 部門試用的真實問題）
@@ -179,5 +179,31 @@ for q in ["限制性招標的所有應該知道、注意事項，金額、執行
     assert {"A0030057-18", "A0030058-23-1", "A0030067-2"} <= set(got), (q, got)
 for q in ["可以限制陸資廠商或大陸地區產品參與投標嗎？"]:
     assert "A0030058-23-1" not in [cid for cid, _ in rag.keyword_extras(q)], q
+
+# v8 新增資通安全管理法第 10、11 條：不算子法，資料範圍寫明只收兩條，引用解析得到
+assert n6["A0030297"] == 2 and rag.by_id["A0030297-10"]["law_level"] == "法律", n6
+assert "19 部子法" in rag.scope and "不屬採購法規的資通安全管理法（只收第 10、11 條）" in rag.scope, rag.scope
+assert rag.extract_citations("（資通安全管理法第11條）（資通安全管理法第十條第1項）") == ["A0030297-11", "A0030297-10"]
+assert "A0030297-14" not in rag.by_id                # 第 11 條提到第十四條，沒有收，引用到時畫面會提醒
+
+# v2.14（c10）：驗收時的 3% → 保固保證金（12/22 真實問題，三種問法都沒找到）
+for q in ["減價驗收的3%要怎麼算，(驗收款項目中有一個3%的東西)", "驗收時是否有類似手續費之類的 3% 費用", "驗收過程中，是否有任何費用為 3%",
+          "尾款要扣 3 趴是什麼", "保固金要怎麼算"]:
+    nq = core.normalize_query(q)
+    assert kw_ids(nq)[:3] == ["A0030079-25", "A0030079-24", "A0030079-28"], (q, kw_ids(nq))
+    assert "保固保證金" in rag.term_note(nq) and "沒有寫減價收受後" in rag.term_note(nq), q
+for q in ["資訊服務案預付款可以付 30% 嗎", "驗收時可以先付百分之三十嗎", "國內廠商標價優惠 3% 是什麼", "減價收受是什麼", "驗收要找誰會驗"]:
+    assert "A0030079-25" not in [cid for cid, _ in rag.keyword_extras(core.normalize_query(q))], q
+
+# v2.14：中國廠牌 → 危害國家資通安全產品；委外的資安要求 → 資通安全管理法第 10 條
+for q in ["資訊服務案可以禁止廠商使用中國廠牌的設備或軟體嗎？", "陸製軟體可以買嗎", "大陸地區產品可以用嗎", "可以限制陸資廠商或大陸地區產品參與投標嗎？"]:
+    assert {"A0030297-11", "A0030057-17"} <= set(kw_ids(q)), (q, kw_ids(q))
+    assert "危害國家資通安全產品" in rag.term_note(q), q
+for q in ["登陸系統的採購屬於哪一種", "中資公司可以投標嗎", "外國公司可以投標嗎"]:
+    assert "A0030297-11" not in kw_ids(q), q
+for q in ["資訊系統委外，對廠商的資安有什麼要求？", "契約要寫哪些資安條款"]:
+    assert "A0030297-10" in kw_ids(q), q
+for q in ["委外開發的系統，著作財產權歸誰？", "資訊服務案怕引來低價搶標，決標方式可以怎麼選？"]:
+    assert "A0030297-10" not in kw_ids(q), q
 
 print("rag_core tests passed")

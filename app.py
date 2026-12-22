@@ -30,7 +30,7 @@ if getattr(core, "_loaded_mtime", None) != os.path.getmtime(_CORE_FILE):
     core._loaded_mtime = os.path.getmtime(_CORE_FILE)
 
 # ---------------------------------------------------------------- 固定設定
-APP_VERSION = "v2.13-20261216"
+APP_VERSION = "v2.14-20261222"
 PROMPT_VERSION = core.PROMPT_VERSION
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CORPUS_PATH = os.path.join(BASE_DIR, core.CORPUS_FILE)
@@ -409,13 +409,14 @@ with st.sidebar:
     st.header("關於這個工具")
     st.markdown(
         f"- 語料：政府採購法、施行細則、{sum(1 for l in RAG.laws if l['level'] == '命令') - 1} 部子法、"
-        f"{sum(1 for l in RAG.laws if l['level'] == '行政規則')} 部行政規則、工程會金額令，共 {len(DATA['corpus'])} 條（點）\n"
+        f"{sum(1 for l in RAG.laws if l['level'] == '行政規則')} 部行政規則、工程會金額令，"
+        f"另收{'、'.join(l['name'] + l['partial'].replace('只收', '') for l in RAG.laws if l['partial'])}，共 {len(DATA['corpus'])} 條（點）\n"
         "- **不含**工程會函釋、契約範本、判決與個案\n"
         "- 回答只根據檢索到的條文，僅供參考，不是法律意見"
     )
     with st.expander("收錄的法規"):
         for law in RAG.laws:
-            st.markdown(f"- {law['name']}（{law['amended'].replace('民國 ', '').replace(' ', '')}，{law['n']} {law['unit']}）")
+            st.markdown(f"- {law['name']}（{law['amended'].replace('民國 ', '').replace(' ', '')}，{law['n']} {law['unit']}{'，' + law['partial'] if law['partial'] else ''}）")
         dmap = load_delegation_map(file_key(DMAP_PATH))
         if dmap:
             st.caption(f"授權子法地圖：政府採購法有 {dmap['n_articles']} 條授權主管機關訂定規定，"

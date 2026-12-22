@@ -179,7 +179,7 @@ def main():
                 "id": aid,
                 "law_code": code,
                 "law_name": name,
-                "law_level": "主管機關令" if is_notice else ("行政規則" if is_rule else "命令"),
+                "law_level": meta.get("位階") or ("主管機關令" if is_notice else ("行政規則" if is_rule else "命令")),
                 "amended_date": meta.get("修正日期"),
                 "chapter_no": a["chapter_no"],
                 "chapter_title": a["chapter_title"],
@@ -207,6 +207,8 @@ def main():
                 "corpus_version": CORPUS_VERSION,
                 "text_sha1": hashlib.sha1(text.encode("utf-8")).hexdigest(),
             }
+            if meta.get("收錄範圍"):                                # 只收部分條文的法規（例如資通安全管理法），資料範圍要寫清楚
+                rec["law_partial"] = meta["收錄範圍"]
             (excluded if rec["is_deleted"] else active).append(rec)
 
     # v1 條文原樣保留，只更新版本與反向引用
@@ -271,6 +273,9 @@ def main():
               "已對照官方頁面確認修正日期、條數與章名；2026-12-16 以內建瀏覽器擷取官方頁面逐條比對 SHA-1，55 條完全相符",
               "- v7 新增的兩部（A0030314 涉及國家安全採購之廠商資格限制、A0030072 外國廠商參與非條約協定採購）"
               "取自 mojLawSplitJSON 鏡像；2026-12-16 以內建瀏覽器擷取官方頁面逐條比對 SHA-1，15 條完全相符（官方整編截止日 115 年 12 月 04 日）",
+              "- v8 新增資通安全管理法第 10、11 條（A0030297，不屬採購法規，只收委外監督與危害國家資通安全產品兩條）："
+              "取自 mojLawSplitJSON 鏡像；2026-12-22 第 10 條對照官方頁面 SHA-1 相符，第 11 條官方頁面當時打不開，"
+              "改和臺北市法規查詢系統全文比對（除標點全形半形外相符），待官方頁面複核",
               "- 金額令：行政院公報第 28 卷第 245 期",
               "- 政府採購法、施行細則：沿用 v1（修正日期未變）", ""]
     with open(os.path.join(DATA, f"build_report_{CORPUS_VERSION}.md"), "w", encoding="utf-8") as f:
