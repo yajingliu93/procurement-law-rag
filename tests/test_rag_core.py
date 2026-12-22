@@ -206,4 +206,13 @@ for q in ["資訊系統委外，對廠商的資安有什麼要求？", "契約�
 for q in ["委外開發的系統，著作財產權歸誰？", "資訊服務案怕引來低價搶標，決標方式可以怎麼選？"]:
     assert "A0030297-10" not in kw_ids(q), q
 
+# v2.15（c11）：評分及格最低標 → 施行細則第 64-2 條（12/21 真實問題兩題都沒找到）
+for q in ["限制性招標 vs 評分最低標", "評分及格那是什麼", "評分及格最低標怎麼辦理", "最低標可以先評分嗎"]:
+    got = kw_ids(q)
+    assert {"A0030058-64-2", "A0030057-52"} <= set(got) and len(got) <= core.EXTRA_MAX, (q, got)
+    assert "合格分數" in rag.term_note(q) and "決標方式" in rag.term_note(q), q
+for q in ["最有利標的合格分數怎麼訂", "最低標標價偏低怎麼辦", "評選委員沒寫理由就給某家最高分，有什麼問題？",
+          "最有利標評選，價格最多可以占幾分？廠商簡報呢？", "評選項目和配分要怎麼訂，才分得出廠商好壞？"]:
+    assert "A0030058-64-2" not in [cid for cid, _ in rag.keyword_extras(q)], q
+
 print("rag_core tests passed")
